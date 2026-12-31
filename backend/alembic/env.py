@@ -23,8 +23,10 @@ config = context.config
 
 # 從環境變數構建資料庫 URL
 # 使用獨立的 DB 配置項，避免硬編碼
-database_url = f"postgresql+asyncpg://{settings.DB_USER}:{settings.DB_PASSWORD}@{settings.DB_HOST}:{settings.DB_PORT}/{settings.DB_NAME}"
-config.set_main_option("sqlalchemy.url", database_url)
+# 與 app 使用同一份（帳號密碼已做 URL 編碼的）連線字串
+database_url = settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
+# alembic 的設定檔語法把 % 當成變數插值的開頭，URL 編碼產生的 % 要寫成 %%
+config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.

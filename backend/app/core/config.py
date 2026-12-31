@@ -1,4 +1,5 @@
 import json
+from urllib.parse import quote_plus
 from typing import Annotated, Any, List
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from pydantic import field_validator, computed_field
@@ -52,7 +53,11 @@ class Settings(BaseSettings):
     @property
     def DATABASE_URL(self) -> str:
         """動態組合資料庫 URL，確保與獨立配置項同步"""
-        return f"postgresql://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
+        # 帳號密碼要做 URL 編碼：密碼含 @ / : % 等字元時，直接串接會讓連線字串被解析錯
+        return (
+            f"postgresql://{quote_plus(self.DB_USER)}:{quote_plus(self.DB_PASSWORD)}"
+            f"@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
+        )
 
 
 settings = Settings()
