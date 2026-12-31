@@ -1,0 +1,5 @@
+node_modules
+.houdini
+.svelte-kit
+build
+dist

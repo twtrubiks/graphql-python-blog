@@ -1,3 +1,9 @@
+# 兩種用法：
+#
+#   docker compose up -d                  只啟動資料庫，後端與前端在本機執行（方便下中斷點、看 SQL log）
+#   docker compose --profile full up      一個指令啟動全部：資料庫 → migration → 後端 → 前端
+#
+# full 是開發用的設定（程式碼掛進容器、支援 hot reload），不是正式環境的部署方式。
 services:
 
   postgres-db:
@@ -14,6 +20,74 @@ services:
       - postgres-data:/var/lib/postgresql/data/pgdata
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # 容器「啟動了」不代表資料庫「可以連線了」；其他服務用 condition: service_healthy 等到真的可以連
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U blog_user -d blog_db"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # 建立／更新資料表，跑完就結束
+  migrate:
+    profiles: ["full"]
+    build: ./backend
+    command: alembic upgrade head
+    environment: &backend-env
+      # backend/.env 寫的是 localhost（本機執行用）；容器裡的 localhost 是容器自己，要改用服務名稱
+      - DB_HOST=postgres-db
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres-db:
+        condition: service_healthy
+
+  backend:
+    profiles: ["full"]
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment: *backend-env
+    volumes:
+      # 掛進程式碼，改檔案後 uvicorn --reload 會自動重啟
+      - ./backend:/app
+      # 灌測試資料用：docker compose --profile full exec backend python /scripts/seed-data.py
+      - ./scripts:/scripts:ro
+    depends_on:
+      # 等 migration 成功結束才啟動，資料表一律由 alembic 建立
+      # （DEBUG=True 時後端啟動也會 create_all；先跑 migration 的話那一步就什麼都不做，不會和 alembic 衝突）
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  frontend:
+    profiles: ["full"]
+    build: ./frontend
+    ports:
+      - "5173:5173"
+    environment:
+      # 前端容器（SSR）連後端用的網址：容器之間用服務名稱。
+      # 瀏覽器連後端的網址（VITE_GRAPHQL_ENDPOINT）在 frontend/.env，是 localhost:8000，
+      # 因為瀏覽器跑在你的電腦上，不在 Docker 網路裡。
+      - SSR_GRAPHQL_ENDPOINT=http://backend:8000/graphql
+    volumes:
+      # 掛進程式碼，支援 hot reload
+      - ./frontend:/app
+      # 這三個目錄用 volume 蓋掉，留在容器這一側：
+      # node_modules 含有依作業系統編譯的套件，不能和主機共用；
+      # .houdini、.svelte-kit 是產生出來的檔案，避免和本機執行時的版本互相覆蓋
+      - frontend-node-modules:/app/node_modules
+      - frontend-houdini:/app/.houdini
+      - frontend-svelte-kit:/app/.svelte-kit
+    depends_on:
+      backend:
+        condition: service_healthy
 
 volumes:
   postgres-data:
+  frontend-node-modules:
+  frontend-houdini:
+  frontend-svelte-kit:
