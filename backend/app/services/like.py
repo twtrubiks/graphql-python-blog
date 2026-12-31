@@ -76,6 +76,10 @@ class LikeService:
         like = result.scalar_one_or_none()
         
         if not like:
+            # 別人的草稿／封存文章視同不存在，不能從訊息得知有這篇文章。
+            # 有按過讚的人（文章公開時按的）不受影響，仍然可以收回自己的讚
+            if not post.is_visible_to(user_id):
+                raise ValueError("文章不存在")
             return False, "您沒有按讚過這篇文章"
         
         # 刪除按讚

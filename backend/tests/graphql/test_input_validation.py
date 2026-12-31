@@ -143,6 +143,27 @@ class TestOthersDraftIsInvisible:
 
         assert data["data"]["likePost"]["success"] is True
 
+    UNLIKE_WITH_CONTENT = "mutation($id: ID!) { unlikePost(postId: $id) { success message post { title content } } }"
+
+    async def test_unlike_does_not_reveal_others_draft(self, authenticated_client, others_draft):
+        """沒按過讚的人拿草稿 id 呼叫 unlikePost：不能拿到文章，也不能從訊息得知有這篇草稿"""
+        data = await gql(authenticated_client, self.UNLIKE_WITH_CONTENT, id=str(others_draft.id))
+
+        assert data["errors"][0]["message"] == "文章不存在"
+        assert "還沒公開的內容" not in str(data)
+
+    async def test_unlike_after_unpublish_removes_like_without_post(
+        self, authenticated_client, test_session, test_user, others_draft
+    ):
+        """文章公開時按過讚、之後被改回草稿：仍然可以收回自己的讚，但回應不附文章"""
+        test_session.add(Like(user_id=test_user.id, post_id=others_draft.id))
+        await test_session.commit()
+
+        data = await gql(authenticated_client, self.UNLIKE_WITH_CONTENT, id=str(others_draft.id))
+
+        assert data["data"]["unlikePost"] == {"success": True, "message": "取消按讚成功", "post": None}
+        assert (await test_session.execute(select(Like))).scalars().all() == []
+
 
 class TestCommentPostField:
     """留言的 post 欄位不能成為讀取草稿的後門"""
@@ -241,3 +262,34 @@ class TestAvatarUrl:
                          "mutation($url: String) { updateMe(input: {avatarUrl: $url}) { avatarUrl } }", url=url)
 
         assert data["data"]["updateMe"]["avatarUrl"] == url
+
+
+class TestLikeReturnsPost:
+    """likePost／unlikePost 要回傳文章的最新狀態，前端靠它更新快取（以前永遠是 null）"""
+
+    LIKE = "mutation($id: ID!) { likePost(postId: $id) { success post { id likesCount isLiked } } }"
+    UNLIKE = "mutation($id: ID!) { unlikePost(postId: $id) { success post { id likesCount isLiked } } }"
+
+    async def test_like_and_unlike_return_fresh_counts(self, authenticated_client, test_post):
+        post_id = str(test_post.id)
+
+        liked = await gql(authenticated_client, self.LIKE, id=post_id)
+        assert liked["data"]["likePost"] == {
+            "success": True, "post": {"id": test_post.id, "likesCount": 1, "isLiked": True},
+        }
+
+        unliked = await gql(authenticated_client, self.UNLIKE, id=post_id)
+        assert unliked["data"]["unlikePost"] == {
+            "success": True, "post": {"id": test_post.id, "likesCount": 0, "isLiked": False},
+        }
+
+    async def test_duplicate_like_still_returns_real_state(self, authenticated_client, test_post):
+        """畫面顯示未按讚、實際已按過（例如另一個分頁按的）：回應要能把畫面校正回來"""
+        post_id = str(test_post.id)
+        await gql(authenticated_client, self.LIKE, id=post_id)
+
+        again = await gql(authenticated_client, self.LIKE, id=post_id)
+
+        assert again["data"]["likePost"] == {
+            "success": False, "post": {"id": test_post.id, "likesCount": 1, "isLiked": True},
+        }

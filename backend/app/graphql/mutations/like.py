@@ -3,6 +3,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import get_current_user_id
 from app.services.like import LikeService
 from app.graphql.types.like import LikeMutationResponse
+from app.graphql.types.post import PostType
+from app.models.post import Post
 
 
 @strawberry.type
@@ -31,11 +33,15 @@ class LikeMutation:
                 user_id=user_id
             )
             
-            # 返回結果，不返回 post 以避免延遲載入問題
+            # 一併回傳文章：likesCount、isLiked 由 PostType 的 resolver 重新查，是寫入後的最新狀態。
+            # 前端靠它更新快取；即使 success 為 False（例如另一個分頁已經按過讚）也能把畫面校正回來。
+            # from_columns 不碰 author、tags 等關聯，不會觸發 async 環境不允許的延遲載入
+            post = await db.get(Post, int(post_id))
             return LikeMutationResponse(
                 success=success,
                 message=message,
-                post=None  # 暫時不返回 post，避免 async 問題
+                # 文章公開時按讚、之後被改回草稿的人可以收回讚，但不能藉此讀到草稿
+                post=PostType.from_columns(post) if post.is_visible_to(user_id) else None,
             )
             
         except ValueError as e:
@@ -66,11 +72,15 @@ class LikeMutation:
                 user_id=user_id
             )
             
-            # 返回結果，不返回 post 以避免延遲載入問題
+            # 一併回傳文章：likesCount、isLiked 由 PostType 的 resolver 重新查，是寫入後的最新狀態。
+            # 前端靠它更新快取；即使 success 為 False（例如另一個分頁已經按過讚）也能把畫面校正回來。
+            # from_columns 不碰 author、tags 等關聯，不會觸發 async 環境不允許的延遲載入
+            post = await db.get(Post, int(post_id))
             return LikeMutationResponse(
                 success=success,
                 message=message,
-                post=None  # 暫時不返回 post，避免 async 問題
+                # 文章公開時按讚、之後被改回草稿的人可以收回讚，但不能藉此讀到草稿
+                post=PostType.from_columns(post) if post.is_visible_to(user_id) else None,
             )
             
         except ValueError as e:
