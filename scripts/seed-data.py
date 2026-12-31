@@ -80,7 +80,7 @@ USERS_DATA = [
 TAGS_DATA = [
     "GraphQL", "Python", "FastAPI", "Svelte", "TypeScript",
     "Docker", "PostgreSQL", "WebSocket", "Tutorial", "Backend",
-    "Frontend", "Database", "API", "Performance", "Security"
+    "Frontend", "Database", "API", "Performance", "Security", "DevOps", "Testing"
 ]
 
 POSTS_DATA = [
@@ -452,6 +452,7 @@ COMMENTS_DATA = [
 async def create_users(session: AsyncSession) -> List[User]:
     """創建測試用戶"""
     users = []
+    created_count = 0
     for user_data in USERS_DATA:
         # 檢查用戶是否已存在
         existing = await session.execute(
@@ -474,15 +475,17 @@ async def create_users(session: AsyncSession) -> List[User]:
         )
         session.add(user)
         users.append(user)
+        created_count += 1
 
     await session.commit()
-    print(f"✅ 創建了 {len([u for u in users if u.id is None])} 個新用戶，共 {len(users)} 個用戶")
+    print(f"✅ 創建了 {created_count} 個新用戶，共 {len(users)} 個用戶")
     return users
 
 
 async def create_tags(session: AsyncSession) -> List[Tag]:
     """創建標籤"""
     tags = []
+    created_count = 0
     for tag_name in TAGS_DATA:
         # 檢查標籤是否已存在
         existing = await session.execute(
@@ -499,9 +502,10 @@ async def create_tags(session: AsyncSession) -> List[Tag]:
         )
         session.add(tag)
         tags.append(tag)
+        created_count += 1
 
     await session.commit()
-    print(f"✅ 創建了 {len([t for t in tags if t.id is None])} 個新標籤，共 {len(tags)} 個標籤")
+    print(f"✅ 創建了 {created_count} 個新標籤，共 {len(tags)} 個標籤")
     return tags
 
 
@@ -514,6 +518,8 @@ async def create_posts(session: AsyncSession, users: List[User], tags: List[Tag]
     if not users:
         print("⚠️ 沒有可用的用戶，跳過文章創建")
         return posts
+
+    tags_by_name = {tag.name.lower(): tag for tag in tags}
 
     for post_data in POSTS_DATA:
         # 生成 slug
@@ -534,7 +540,8 @@ async def create_posts(session: AsyncSession, users: List[User], tags: List[Tag]
         # 隨機選擇作者
         author = random.choice(users)
 
-        # 創建文章
+        # 創建文章（發布時間與建立時間相同，不會出現「還沒建立就已經發布」）
+        created_at = datetime.now(timezone.utc) - timedelta(days=random.randint(1, 30))
         post = Post(
             title=post_data["title"],
             slug=base_slug,
@@ -542,13 +549,14 @@ async def create_posts(session: AsyncSession, users: List[User], tags: List[Tag]
             excerpt=post_data["excerpt"],
             author_id=author.id,
             status=post_data["status"],
-            created_at=datetime.now(timezone.utc) - timedelta(days=random.randint(1, 30)),
-            published_at=datetime.now(timezone.utc) - timedelta(days=random.randint(1, 30)) if post_data["status"] == PostStatus.PUBLISHED else None
+            created_at=created_at,
+            published_at=created_at if post_data["status"] == PostStatus.PUBLISHED else None
         )
 
-        # 添加標籤
-        post_tags = random.sample(tags, k=min(len(post_data["tags"]), len(tags)))
-        post.tags.extend(post_tags)
+        # 添加文章資料裡指定的標籤（依名稱對應，不分大小寫）
+        post.tags.extend(
+            tags_by_name[name.lower()] for name in post_data["tags"] if name.lower() in tags_by_name
+        )
 
         session.add(post)
         posts.append(post)
@@ -568,6 +576,14 @@ async def create_comments(session: AsyncSession, posts: List[Post], users: List[
         return
 
     for post in posts:
+        # 和 API 的規則一致：只有已發布的文章可以評論
+        if post.status != PostStatus.PUBLISHED:
+            continue
+        # 已經有評論的文章不再新增，重複執行腳本不會一直累積
+        existing = await session.execute(select(Comment.id).where(Comment.post_id == post.id).limit(1))
+        if existing.first():
+            continue
+
         # 每篇文章隨機生成 0-5 則評論
         num_comments = random.randint(0, 5)
 
@@ -598,6 +614,9 @@ async def create_likes(session: AsyncSession, posts: List[Post], users: List[Use
         return
 
     for post in posts:
+        # 和 API 的規則一致：只有已發布的文章可以按讚
+        if post.status != PostStatus.PUBLISHED:
+            continue
         # 隨機選擇 0-3 個用戶按讚
         likers = random.sample(users, k=random.randint(0, min(3, len(users))))
 
