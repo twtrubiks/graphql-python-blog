@@ -34,6 +34,7 @@ from app.models.like import Like
 from app.models.follow import Follow
 from app.models.tag import Tag
 from app.core.security import get_password_hash
+from app.services.post import make_slug
 from sqlalchemy import select
 
 
@@ -498,7 +499,7 @@ async def create_tags(session: AsyncSession) -> List[Tag]:
 
         tag = Tag(
             name=tag_name,
-            slug=tag_name.lower().replace(" ", "-")
+            slug=make_slug(tag_name)
         )
         session.add(tag)
         tags.append(tag)
@@ -522,12 +523,12 @@ async def create_posts(session: AsyncSession, users: List[User], tags: List[Tag]
     tags_by_name = {tag.name.lower(): tag for tag in tags}
 
     for post_data in POSTS_DATA:
-        # 生成 slug
-        base_slug = post_data["title"].lower().replace(" ", "-")
+        # 和 API 用同一套規則產生 slug（中文轉拼音、去掉符號），網址才不會出現空白或 + 號
+        base_slug = make_slug(post_data["title"])
 
-        # 檢查文章是否已存在（根據 slug）
+        # 檢查文章是否已存在（根據標題；舊版腳本產生的 slug 規則不同，用 slug 比對會重複建立）
         existing = await session.execute(
-            select(Post).where(Post.slug == base_slug)
+            select(Post).where(Post.title == post_data["title"])
         )
         existing_post = existing.scalar_one_or_none()
 
