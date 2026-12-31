@@ -1,5 +1,23 @@
 /// <references types="houdini-svelte">
 
+// 這個檔案會在三個地方執行：
+// 1. 瀏覽器（打包進前端 bundle）    → 使用者的瀏覽器連後端
+// 2. SSR（SvelteKit 伺服器端）      → 前端伺服器連後端
+// 3. Node（houdini generate）       → 拉取 schema
+//
+// 2、3 是「伺服器對伺服器」，網址可能和瀏覽器看到的不同。
+// 例如 Docker 裡瀏覽器連 http://localhost:8000，前端容器則要連 http://backend:8000
+// （容器裡的 localhost 是容器自己）。
+const DEFAULT_ENDPOINT = 'http://localhost:8000/graphql'
+
+// 瀏覽器用：VITE_ 開頭的變數由 Vite 在打包時寫進 bundle（frontend/.env 或環境變數）
+const browserEndpoint = import.meta.env?.VITE_GRAPHQL_ENDPOINT || DEFAULT_ENDPOINT
+
+// 伺服器端用：執行時才讀取的環境變數；沒有設定時用 127.0.0.1 避免 localhost 的 DNS 解析問題
+const serverEndpoint =
+    (typeof process !== 'undefined' && process.env?.SSR_GRAPHQL_ENDPOINT) ||
+    'http://127.0.0.1:8000/graphql'
+
 /** @type {import('houdini').ConfigFile} */
 const config = {
     // houdini 2.0 正式版預設 schemaPath 改為 .houdini/schema.graphql，
@@ -7,16 +25,13 @@ const config = {
     schemaPath: './schema.graphql',
 
     // v2 正式版起，runtime endpoint 改由 config 提供（HoudiniClient 不再接受 url）。
-    // 此檔會被打包進前後端 bundle，於各自環境求值：
-    // 瀏覽器用環境變數配置的 endpoint，SSR 用 127.0.0.1 避免 DNS 解析問題
-    url: typeof window !== 'undefined'
-        ? (import.meta.env?.VITE_GRAPHQL_ENDPOINT || 'http://localhost:8000/graphql')
-        : 'http://127.0.0.1:8000/graphql',
+    // 此檔會被打包進前後端 bundle，於各自環境求值
+    url: typeof window !== 'undefined' ? browserEndpoint : serverEndpoint,
 
     // v2 新格式：將 schema 相關配置集中到 watchSchema
     watchSchema: {
-        // 使用固定的後端地址，這個配置主要用於構建時拉取 schema
-        url: 'http://127.0.0.1:8000/graphql',
+        // 拉取 schema（npm run codegen:pull）時連的後端
+        url: serverEndpoint,
         // 可選：輪詢間隔（開發時自動更新 schema）
         interval: 0,  // 0 表示不輪詢
         headers: {

@@ -39,11 +39,11 @@ function getToken(): string | null {
 let wsClient: ReturnType<typeof createClient> | null = null
 
 if (browser) {
-    // 智能決定 WebSocket URL（支援開發和生產環境）
-    const wsUrl = import.meta.env.VITE_WS_ENDPOINT ||
-                  (window.location.protocol === 'https:'
-                    ? `wss://${window.location.host}/graphql`
-                    : 'ws://localhost:8000/graphql')
+    // WebSocket 網址：
+    // 1. 有設定 VITE_WS_ENDPOINT 就用它
+    // 2. 否則由 GraphQL endpoint 推得（http → ws、https → wss），只設定一個變數兩邊就會一致
+    const httpEndpoint = import.meta.env.VITE_GRAPHQL_ENDPOINT || 'http://localhost:8000/graphql'
+    const wsUrl = import.meta.env.VITE_WS_ENDPOINT || httpEndpoint.replace(/^http/, 'ws')
 
     wsClient = createClient({
         url: wsUrl,
