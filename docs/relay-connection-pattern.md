@@ -219,11 +219,17 @@ class PageInfo:
     total_count: int          # 總共幾篇文章
     current_page: int         # 現在第幾頁
     total_pages: int          # 總共幾頁
+    start_cursor: Optional[str] = None   # 這一頁第一筆的 cursor
+    end_cursor: Optional[str] = None     # 這一頁最後一筆的 cursor
 
 @strawberry.type
 class PostEdge:
     """文章的包裝盒"""
     node: PostType    # 文章本身
+
+    @strawberry.field
+    def cursor(self) -> str:
+        return str(self.node.id)
 
 @strawberry.type
 class PostConnection:
@@ -255,7 +261,9 @@ page_info = PageInfo(
     has_previous_page=has_previous_page,
     total_count=total_count,
     current_page=page,
-    total_pages=total_pages
+    total_pages=total_pages,
+    start_cursor=edges[0].cursor() if edges else None,
+    end_cursor=edges[-1].cursor() if edges else None,
 )
 
 # 步驟 3：回傳完整的連接物件
@@ -264,6 +272,12 @@ return PostConnection(
     page_info=page_info
 )
 ```
+
+> **為什麼用頁碼分頁還要有 cursor？**
+> 翻頁用的是 `page`／`limit`，`cursor`、`startCursor`、`endCursor` 不參與分頁。
+> 提供它們是因為前端的 Houdini 把 `edges { node }` 形狀的欄位當成 Relay connection：
+> 清單標上 `@list` 之後（才能用 `..._insert`、`..._remove` 這類清單操作），
+> Houdini 會固定多查這三個欄位，少了任何一個整個查詢都會被拒絕。
 
 ## 優缺點對比
 

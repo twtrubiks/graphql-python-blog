@@ -356,18 +356,22 @@ subscription CommentUpdated($postId: ID!) {
 
 subscription CommentDeleted($postId: ID!) {
   commentDeleted(postId: $postId) {
-    commentId
+    commentId @Comment_delete         # Houdini：把這則留言從快取（與留言清單）移除
     postId
     totalComments                     # 伺服器計算的絕對值，前端不自行 -1
+    post {                            # 文章的留言數隨事件寫進快取（非公開文章為 null）
+      id
+      totalComments
+    }
   }
 }
 ```
 
 **設計重點**：
-- `deleteComment` 不推送整個留言，只推 `CommentDeletedPayload { commentId, postId, totalComments }`；留言數由伺服器在刪除後重新計算，多個客戶端各自 `-1` 會因時序而不一致。
+- `deleteComment` 不推送整個留言，只推 `CommentDeletedPayload { commentId, postId, totalComments, post }`；留言數由伺服器在刪除後重新計算，多個客戶端各自 `-1` 會因時序而不一致。`post` 只在文章公開時附上（事件會送給所有訂閱者）。
 - `CommentService.delete_comment` 回傳被刪除的 `Comment`（而非 `bool`），mutation 才拿得到 `post_id` 來發布事件。
-- 前端的刪除 handler 會把留言標記 `isDeleted: true`（與本地刪除一致，列表以 `{#if !comment.isDeleted}` 過濾），若該留言正在被編輯會關閉編輯框；編輯 handler 若發現該留言正在編輯中，會把最新內容帶入編輯框避免蓋掉別人的修改。
-- 刻意**不做** Like 的即時訂閱：讚數不是協作狀態、出現在 8 個頁面（列表頁做 per-post 訂閱不划算），且詳情頁現有樂觀更新會與事件重複計算，價值低於成本。
+- 前端不自己改資料：三個訂閱文件用 Houdini 的清單操作把事件寫進快取（新增用 `...Post_Comments_insert`、編輯靠相同的 `id` 覆蓋、刪除用 `@Comment_delete`），畫面讀的是訂閱快取的 store，會自動更新。頁面的訂閱 handler 只處理資料以外的事：連線狀態、通知、編輯框（留言被刪除時關閉、被別處修改時帶入最新內容）。
+- 刻意**不做** Like 的即時訂閱：讚數不是協作狀態、出現在 8 個頁面（列表頁做 per-post 訂閱不划算），且是最高頻的動作，價值低於成本。
 
 ---
 

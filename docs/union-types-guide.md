@@ -363,7 +363,7 @@ query SearchContent($term: String!) {
   search(term: $term) {
     __typename  # 用於識別返回的類型
     ... on PostType {
-      postId: id
+      id
       title
       excerpt
       author {
@@ -371,7 +371,7 @@ query SearchContent($term: String!) {
       }
     }
     ... on UserType {
-      userId: id
+      id
       username
       bio
       followersCount
@@ -386,7 +386,7 @@ query SearchContent($term: String!) {
 
 - **`__typename`**: 每個 Union Type 結果都包含此欄位，用於識別實際類型
 - **`... on TypeName`**: Inline Fragment 語法，根據類型選擇性查詢欄位
-- **別名（Alias）**: 如 `postId: id`，避免不同類型間的欄位名稱衝突
+- **共同欄位**: `PostType.id` 與 `UserType.id` 都是 `ID!`，兩個分支可以直接選 `id`。同名欄位的型別不同時才需要別名（見下方「欄位衝突處理」）
 
 #### 客戶端處理流程
 
@@ -450,22 +450,27 @@ function handleSearchResults(results: SearchResult[]) {
 
 ### 2. 欄位衝突處理
 
-當不同類型有相同名稱但不同類型的欄位時，使用別名：
+Union 的各個分支如果選了**同名但型別不同**的欄位，GraphQL 會拒絕這個查詢，這時要用別名錯開：
 
 ```graphql
 query {
   search(term: "test") {
     ... on PostType {
-      postId: id  # Int!
+      postCreatedAt: createdAt
       title
     }
     ... on UserType {
-      userId: id  # ID!
+      userCreatedAt: createdAt
       username
     }
   }
 }
 ```
+
+更好的做法是讓同名欄位的型別一致，就不需要別名。本專案的 `PostType.id` 原本是 `Int!`、
+`UserType.id` 是 `ID!`，查詢時只能寫成 `postId: id`／`userId: id`；前端的 Houdini 又會自動替每個物件
+加上 `id` 來當快取的 key，於是在 union 裡直接衝突，當時只好改用 `slug`／`username` 當 key。
+現在 `PostType.id` 已改為 `ID!`，兩個分支可以直接選 `id`，快取也回到預設的 `id`。
 
 ### 3. 類型判斷
 

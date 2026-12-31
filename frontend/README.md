@@ -204,37 +204,74 @@ npm run codegen:watch  # 監聽模式（推薦開發時使用）
 
 ### 在元件中使用查詢 (Svelte 5)
 
+本專案的頁面都用同一種寫法：**發出查詢，畫面直接讀 store**，不把結果複製到自己的變數。
+
 ```svelte
 <script lang="ts">
-  import { graphql } from '$houdini';
+  import { GetPostsStore } from '$houdini';
 
-  // Svelte 5: 使用 $state rune
-  let currentPage = $state(1);
+  const postsStore = new GetPostsStore();
 
-  // 定義 GraphQL 查詢
-  const postsQuery = graphql(`
-    query GetPosts($page: Int!) {
-      posts(page: $page) {
-        edges {
-          node {
-            id
-            title
-            excerpt
-          }
-        }
-      }
-    }
-  `);
-
-  // 執行查詢
+  // 發出查詢（在瀏覽器執行；登入的 token 存在 localStorage，伺服器端拿不到）
   $effect(() => {
-    postsQuery.fetch({ variables: { page: currentPage }});
+    postsStore.fetch({ variables: { page: 1, limit: 10 } });
   });
 
-  // 使用 $derived 處理資料
-  let posts = $derived(postsQuery.data?.posts.edges || []);
+  // $postsStore 訂閱著 Houdini 的快取，快取一變這裡就跟著變
+  let posts = $derived($postsStore.data?.posts.edges ?? []);
+  // 快取裡已經有資料時不顯示骨架
+  let isLoading = $derived($postsStore.fetching && !$postsStore.data);
 </script>
+
+{#each posts as { node: post } (post.id)}
+  <h2>{post.title}</h2>
+  <span>{post.isLiked ? '❤️' : '🤍'} {post.likesCount}</span>
+{/each}
 ```
+
+為什麼不寫成 `posts = (await store.fetch()).data`？因為那樣只拿到「當下的一份副本」，
+之後快取更新了畫面不會跟著變，每個頁面都得在 mutation 之後自己改變數或重新查詢，
+漏掉一個地方畫面就和資料不一致。
+
+### 讓快取自動更新
+
+Houdini 的快取是正規化的：每個物件以「型別:id」存一份，所有查詢共用。
+mutation 或訂閱事件的回應只要帶著物件的 `id` 和新的欄位值，所有顯示它的頁面就一起更新。
+
+| 情境 | 寫法 | 檔案 |
+|------|------|------|
+| 改某個物件的欄位（按讚、追蹤、編輯留言、發布） | 回應裡選出 `id` 和變動的欄位 | `LikePost.gql`、`FollowUser.gql` |
+| 把新物件放進清單（新留言、追蹤的人發文） | 清單標 `@list`／`@paginate`，回應用 `...清單名_insert` | `AddComment.gql`、`FollowedUserPosted.gql` |
+| 把物件從某個清單移除（草稿發布後離開草稿清單） | `...清單名_remove @when(...)` | `PublishPost.gql` |
+| 物件被刪除（刪文章、刪留言） | 回傳 id 的欄位標 `@型別_delete` | `DeletePost.gql`、`DeleteComment.gql` |
+| 載入更多（留言） | 欄位標 `@paginate`，呼叫 `store.loadNextPage()` | `GetPost.gql` |
+| 按下去立刻有反應 | `mutate(variables, { optimisticResponse })`，失敗時自動還原 | `lib/utils/follow.ts`、文章頁的 `handleLike` |
+
+```graphql
+# 新留言放進文章的留言清單；清單掛在文章底下，用 @parentID 指出是哪一篇
+mutation AddComment($postId: ID!, $content: String!) {
+  addComment(postId: $postId, content: $content) {
+    id
+    ...Post_Comments_insert @parentID(value: $postId)
+    post { id totalComments }   # 文章的留言數跟著更新，列表頁也是
+  }
+}
+```
+
+後端要配合的地方：回應必須帶回被異動的物件。所以 `unlikePost`／`unfollowUser` 回傳 `post`／`user`、
+`deletePost`／`deleteComment` 回傳 `deletedId`，文章清單也補上了 `edges.cursor`
+與 `pageInfo.startCursor`／`endCursor`（Houdini 對標了 `@list` 的 connection 固定會查這三個欄位）。
+
+幾個要留意的地方：
+
+- **頁數與總數不會自己變**：清單操作只增減清單裡的項目。「我的文章」「追蹤動態」在操作後
+  會再用 `policy: 'NetworkOnly'` 查一次，補上總數並把下一頁的項目遞補上來。
+- **被刪除的物件底下的資料讀不到**：`@型別_delete` 把整筆資料從快取移除，
+  所以 `deleteComment` 的回應把 `deletedId` 和 `post` 放在同一層，而不是 `comment { post }`。
+- **一般清單（非 connection）插入時不會去除重複**：留言還沒全部載入時，新留言先被放到清單尾端，
+  之後載入的下一頁可能再包含它。文章頁顯示留言時用 id 去重並依時間排序（見 `comments` 的 `$derived`）。
+- **只讀一次的資料**直接向伺服器要：編輯文章時把內容填進表單、確認登入狀態、在線名單，
+  都用 `policy: 'NetworkOnly'`。
 
 ### 使用變更 (Mutations)
 
@@ -447,8 +484,14 @@ npm run codegen
 - Tailwind CSS 已配置自定義主題色彩
 - 路徑別名已設定（$lib, $components, $stores, $utils）
 - 環境變數使用 `VITE_` 前綴以在客戶端使用
-- 預設快取策略是 `NetworkOnly`（`houdini.config.js` 的 `defaultCachePolicy`）：
-  頁面是 fetch 後把結果放進自己的 `$state`，沒有訂閱 Houdini store，讀快取反而會拿到過期的資料
+- 預設快取策略是 `CacheAndNetwork`（`houdini.config.js` 的 `defaultCachePolicy`）：
+  先顯示快取裡的內容，同時向伺服器查詢，回應到了自動換成最新的。
+  Houdini 內建的預設值 `CacheOrNetwork` 快取裡有資料就不查伺服器，別人的新文章、新留言會看不到
+- 資料查詢在瀏覽器執行（`$effect` 裡呼叫 `store.fetch()`），不是 SvelteKit 的 `load`：
+  登入的 token 存在 `localStorage`，伺服器端渲染時拿不到，查出來會是未登入的結果
+- 開發伺服器執行中不要另外跑 `npm run codegen` 或 `npm run build`：
+  兩邊同時寫 `.houdini/`，曾經出現產生出來的程式碼不一致（分頁的 store 少了 `loadNextPage`）。
+  遇到時停掉其中一邊，重新執行 `npm run codegen` 或重啟開發伺服器
 - 登入、登出時會清空 Houdini 快取並重連 WebSocket（`client.ts` 的 `auth.onIdentityChange`）：
   快取裡有上一個人的資料，WebSocket 的身分則是在連線時就決定了
 
