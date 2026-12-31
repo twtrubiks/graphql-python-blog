@@ -18,8 +18,17 @@
 
 	// marked 不會消毒 HTML，必須用 DOMPurify 清除惡意內容（防止儲存型 XSS）
 	// DOMPurify 需要瀏覽器 DOM，SSR 時輸出空字串，待客戶端 hydration 後渲染
+	//
+	// DOMPurify 的預設值只擋得住 script；<style>、style 屬性與表單元素仍然允許，
+	// 文章作者可以用它們蓋掉整個網站的畫面（例如全螢幕的假登入表單）來釣魚。
+	// 文章內容用不到這些，一律移除。
+	const SANITIZE_OPTIONS = {
+		FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'option'],
+		FORBID_ATTR: ['style']
+	};
+
 	let html = $derived(
-		browser ? DOMPurify.sanitize(marked.parse(content || '') as string) : ''
+		browser ? DOMPurify.sanitize(marked.parse(content || '') as string, SANITIZE_OPTIONS) : ''
 	);
 </script>
 
