@@ -39,7 +39,9 @@ class PostQuery:
             has_previous_page=has_previous_page,
             total_count=total_count,
             current_page=page,
-            total_pages=total_pages
+            total_pages=total_pages,
+            start_cursor=edges[0].cursor() if edges else None,
+            end_cursor=edges[-1].cursor() if edges else None,
         )
         
         return PostConnection(

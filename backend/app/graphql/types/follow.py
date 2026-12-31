@@ -28,3 +28,6 @@ class UnfollowResponse:
     """取消追蹤響應"""
     success: bool
     message: str
+    # 被取消追蹤的用戶（帶著最新的 followersCount、isFollowedByMe），讓前端的快取自動更新；
+    # 用戶不存在時是 None
+    user: Optional[UserType] = None

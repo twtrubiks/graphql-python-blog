@@ -5,7 +5,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.graphql.types.post import PostType
 from app.core.deps import get_current_user_id
 from app.services.comment import CommentService
-from app.graphql.types.comment import Comment as CommentType, CommentMutationResponse, UpdateCommentInput
+from app.graphql.types.comment import (
+    Comment as CommentType,
+    CommentMutationResponse,
+    DeleteCommentResponse,
+    UpdateCommentInput,
+)
 from app.graphql.subscriptions.comment import (
     CommentEvent,
     CommentUpdatedEvent,
@@ -72,7 +77,7 @@ class CommentMutation:
         self,
         comment_id: strawberry.ID,
         info: strawberry.Info
-    ) -> CommentMutationResponse:
+    ) -> DeleteCommentResponse:
         """刪除評論"""
         # 獲取當前用戶
         user_id = await get_current_user_id(info)
@@ -98,12 +103,16 @@ class CommentMutation:
                     comment_id=str(comment.id),
                     post_id=str(comment.post_id),
                     total_comments=total_comments,
+                    post=_post_visible_to(comment.post, None),
                 ),
             )
 
-            return CommentMutationResponse(
+            return DeleteCommentResponse(
                 success=True,
-                message="評論已成功刪除"
+                message="評論已成功刪除",
+                # 前端的快取據此移除留言、更新文章的留言數
+                deleted_id=strawberry.ID(str(comment.id)),
+                post=_post_visible_to(comment.post, user_id),
             )
             
         except ValueError as e:

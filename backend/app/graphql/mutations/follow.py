@@ -3,6 +3,7 @@ import strawberry
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_current_user_id
+from app.models.user import User
 from app.services.follow import FollowService
 from app.graphql.types.follow import FollowType, FollowResponse, UnfollowResponse
 from app.graphql.types.user import UserType
@@ -65,4 +66,11 @@ class FollowMutation:
             followed_id=int(user_id)
         )
         
-        return UnfollowResponse(success=success, message=message)
+        # 不論成功與否都回傳對方目前的狀態：畫面上的「追蹤中」可能已經過期
+        # （例如在另一個分頁取消過），回傳的 user 可以把畫面校正回來
+        user = await session.get(User, int(user_id))
+        return UnfollowResponse(
+            success=success,
+            message=message,
+            user=UserType.from_orm(user) if user else None,
+        )

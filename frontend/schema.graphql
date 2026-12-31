@@ -18,6 +18,7 @@ type Comment {
 
 type CommentDeletedPayload {
   commentId: ID!
+  post: PostType
   postId: ID!
   totalComments: Int!
 }
@@ -31,7 +32,15 @@ type CommentMutationResponse {
 """Date with time (isoformat)"""
 scalar DateTime
 
+type DeleteCommentResponse {
+  deletedId: ID
+  message: String
+  post: PostType
+  success: Boolean!
+}
+
 type DeletePostResult {
+  deletedId: ID
   message: String!
   success: Boolean!
 }
@@ -58,7 +67,7 @@ type LikeMutationResponse {
 type Mutation {
   addComment(content: String!, postId: ID!): Comment!
   createPost(input: PostInput!): PostType!
-  deleteComment(commentId: ID!): CommentMutationResponse!
+  deleteComment(commentId: ID!): DeleteCommentResponse!
   deletePost(id: ID!): DeletePostResult!
   echo(message: String!): String!
   followUser(userId: ID!): FollowResponse!
@@ -81,8 +90,10 @@ type OnlineUserInfo {
 
 type PageInfo {
   currentPage: Int!
+  endCursor: String
   hasNextPage: Boolean!
   hasPreviousPage: Boolean!
+  startCursor: String
   totalCount: Int!
   totalPages: Int!
 }
@@ -93,6 +104,7 @@ type PostConnection {
 }
 
 type PostEdge {
+  cursor: String!
   node: PostType!
 }
 
@@ -118,7 +130,7 @@ type PostType {
   content: String!
   createdAt: DateTime!
   excerpt: String!
-  id: Int!
+  id: ID!
   isLiked: Boolean!
   likesCount: Int!
   publishedAt: DateTime
@@ -177,6 +189,7 @@ type TagType {
 type UnfollowResponse {
   message: String!
   success: Boolean!
+  user: UserType
 }
 
 input UpdateCommentInput {

@@ -18,7 +18,9 @@ class PostStatus(Enum):
 
 @strawberry.type
 class PostType:
-    id: int
+    # 與其他型別一致用 ID：前端的正規化快取以「型別:id」當 key，
+    # 訂閱事件（postDeleted 回傳 ID）與 mutation 的變數（ID）才能對到同一筆資料
+    id: strawberry.ID
     title: str
     slug: str
     content: str
@@ -89,7 +91,7 @@ class PostType:
         dataloaders = info.context.get("dataloaders")
         if dataloaders:
             # Use DataLoader for batching
-            tags = await dataloaders.get_post_tags_loader().load(self.id)
+            tags = await dataloaders.get_post_tags_loader().load(int(self.id))
             return [TagType.from_model(tag) for tag in tags]
 
         # Fallback to direct database query
@@ -97,7 +99,7 @@ class PostType:
         result = await session.execute(
             select(Tag)
             .join(post_tags, Tag.id == post_tags.c.tag_id)
-            .where(post_tags.c.post_id == self.id)
+            .where(post_tags.c.post_id == int(self.id))
         )
         return [TagType.from_model(tag) for tag in result.scalars()]
     
@@ -116,13 +118,13 @@ class PostType:
         dataloaders = info.context.get("dataloaders")
         if dataloaders and limit is None and offset is None:
             # Use DataLoader for batching when no pagination
-            comments = await dataloaders.get_post_comments_loader().load(self.id)
+            comments = await dataloaders.get_post_comments_loader().load(int(self.id))
         else:
             # Fallback to direct query for paginated results
             session = info.context["db_session"]
             comments = await CommentService.get_post_comments(
                 db=session,
-                post_id=self.id,
+                post_id=int(self.id),
                 limit=limit,
                 offset=offset
             )
@@ -139,11 +141,11 @@ class PostType:
         dataloaders = info.context.get("dataloaders")
         if dataloaders:
             # Use DataLoader for batching
-            return await dataloaders.get_comment_count_loader().load(self.id)
+            return await dataloaders.get_comment_count_loader().load(int(self.id))
 
         # Fallback to direct database query
         session = info.context["db_session"]
-        return await CommentService.get_comment_count(session, self.id)
+        return await CommentService.get_comment_count(session, int(self.id))
     
     @strawberry.field
     async def likes_count(self, info: strawberry.Info) -> int:
@@ -154,11 +156,11 @@ class PostType:
         dataloaders = info.context.get("dataloaders")
         if dataloaders:
             # Use DataLoader for batching
-            return await dataloaders.get_like_count_loader().load(self.id)
+            return await dataloaders.get_like_count_loader().load(int(self.id))
         
         # Fallback to direct database query
         session = info.context["db_session"]
-        return await LikeService.get_post_likes_count(session, self.id)
+        return await LikeService.get_post_likes_count(session, int(self.id))
     
     @strawberry.field
     async def is_liked(self, info: strawberry.Info) -> bool:
@@ -170,12 +172,12 @@ class PostType:
         dataloaders = info.context.get("dataloaders")
         if dataloaders:
             # Use DataLoader for batching
-            return await dataloaders.get_user_liked_posts_loader().load(self.id)
+            return await dataloaders.get_user_liked_posts_loader().load(int(self.id))
         
         # Fallback to direct database query
         session = info.context["db_session"]
         user_id = await get_current_user_id(info)
-        return await LikeService.is_post_liked_by_user(session, self.id, user_id)
+        return await LikeService.is_post_liked_by_user(session, int(self.id), user_id)
     
     @classmethod
     def from_columns(cls, post):
@@ -186,7 +188,7 @@ class PostType:
         改由 author、tags 的 resolver 透過 DataLoader 載入。
         """
         return cls(
-            id=post.id,
+            id=strawberry.ID(str(post.id)),
             title=post.title,
             slug=post.slug,
             content=post.content,
@@ -202,7 +204,7 @@ class PostType:
     def from_orm(cls, post):
         """Create PostType from ORM model（author 與 tags 必須已經預載入）"""
         return cls(
-            id=post.id,
+            id=strawberry.ID(str(post.id)),
             title=post.title,
             slug=post.slug,
             content=post.content,
@@ -225,12 +227,26 @@ class PageInfo:
     total_count: int
     current_page: int
     total_pages: int
+    # 這一頁第一筆與最後一筆的 cursor（Relay connection 的慣例；沒有資料時為 None）。
+    # 分頁用的是 page／limit，這兩個欄位是給前端的 Houdini 用的，見 PostEdge.cursor
+    start_cursor: Optional[str] = None
+    end_cursor: Optional[str] = None
 
 
 @strawberry.type
 class PostEdge:
     """Edge for post in connection"""
     node: PostType
+
+    @strawberry.field
+    def cursor(self) -> str:
+        """
+        這筆資料在清單裡的識別字串（Relay connection 的慣例）。
+
+        分頁用的是 page／limit，不是 cursor；提供這個欄位是因為前端的 Houdini
+        對 edges { node } 形狀的清單會固定查詢 edges.cursor。
+        """
+        return str(self.node.id)
 
 
 @strawberry.type

@@ -106,7 +106,7 @@ class TestCreatePostNotification:
             post_id = await create_post(authenticated_client, "直接發布", "PUBLISHED")
 
             event = await asyncio.wait_for(queue.get(), timeout=1.0)
-            assert event.id == int(post_id)
+            assert event.id == post_id
             assert event.title == "直接發布"
         finally:
             PostEvent.unsubscribe(queue)
@@ -125,7 +125,7 @@ class TestCreatePostNotification:
             post_id = await create_post(authenticated_client, "直接發布", "PUBLISHED")
 
             event = await asyncio.wait_for(follower_queue.get(), timeout=2.0)
-            assert event.id == int(post_id)
+            assert event.id == post_id
             assert stranger_queue.empty()
         finally:
             FollowedUserPostEvent.unsubscribe(follower.id, follower_queue)
@@ -145,7 +145,7 @@ class TestPublishPostNotification:
             await mutate(authenticated_client, "mutation P($id: ID!) { publishPost(id: $id) { id } }", id=post_id)
 
             event = await asyncio.wait_for(queue.get(), timeout=2.0)
-            assert event.id == int(post_id)
+            assert event.id == post_id
             assert event.title == "待發布"
         finally:
             FollowedUserPostEvent.unsubscribe(follower.id, queue)
@@ -166,8 +166,8 @@ class TestUpdatePostNotification:
         try:
             await mutate(authenticated_client, UPDATE_POST_MUTATION, id=post_id, input={"status": "PUBLISHED"})
 
-            assert (await asyncio.wait_for(post_queue.get(), timeout=1.0)).id == int(post_id)
-            assert (await asyncio.wait_for(follower_queue.get(), timeout=2.0)).id == int(post_id)
+            assert (await asyncio.wait_for(post_queue.get(), timeout=1.0)).id == post_id
+            assert (await asyncio.wait_for(follower_queue.get(), timeout=2.0)).id == post_id
         finally:
             PostEvent.unsubscribe(post_queue)
             FollowedUserPostEvent.unsubscribe(follower.id, follower_queue)
@@ -190,7 +190,7 @@ class TestUpdatePostNotification:
 
             # 下一個收到的事件必須是之後發布的那篇
             later_id = await create_post(authenticated_client, "之後發布", "PUBLISHED")
-            assert (await asyncio.wait_for(queue.get(), timeout=1.0)).id == int(later_id)
+            assert (await asyncio.wait_for(queue.get(), timeout=1.0)).id == later_id
         finally:
             PostEvent.unsubscribe(queue)
 
@@ -222,7 +222,7 @@ class TestUpdatePostNotification:
 
             # 通知在背景執行，不能只檢查 queue 是否為空；下一個收到的事件必須是之後發布的那篇
             later_id = await create_post(authenticated_client, "之後發布", "PUBLISHED")
-            assert (await asyncio.wait_for(queue.get(), timeout=1.0)).id == int(later_id)
+            assert (await asyncio.wait_for(queue.get(), timeout=1.0)).id == later_id
         finally:
             PostEvent.unsubscribe(queue)
 

@@ -67,6 +67,23 @@ class CommentMutationResponse:
     comment: Optional[Comment] = None
 
 
+@strawberry.type
+class DeleteCommentResponse:
+    """
+    刪除評論的回應。
+
+    不回傳整則留言，而是回傳 deleted_id 與 post 兩個平行的欄位：
+    前端的快取會依 deleted_id 把留言整筆移除，移除之後就讀不到掛在留言底下的資料了，
+    所以文章（留言數）不能放在留言裡面。
+    """
+    success: bool
+    message: Optional[str] = None
+    # 被刪除的留言 id
+    deleted_id: Optional[strawberry.ID] = None
+    # 留言所屬的文章（帶著刪除後的 totalComments）；看不到這篇文章的人拿到 None
+    post: Optional["PostType"] = None
+
+
 # Forward declarations for circular imports
 from app.graphql.types.user import UserType
 from app.graphql.types.post import PostType

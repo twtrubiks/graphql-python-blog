@@ -275,12 +275,12 @@ class TestLikeReturnsPost:
 
         liked = await gql(authenticated_client, self.LIKE, id=post_id)
         assert liked["data"]["likePost"] == {
-            "success": True, "post": {"id": test_post.id, "likesCount": 1, "isLiked": True},
+            "success": True, "post": {"id": post_id, "likesCount": 1, "isLiked": True},
         }
 
         unliked = await gql(authenticated_client, self.UNLIKE, id=post_id)
         assert unliked["data"]["unlikePost"] == {
-            "success": True, "post": {"id": test_post.id, "likesCount": 0, "isLiked": False},
+            "success": True, "post": {"id": post_id, "likesCount": 0, "isLiked": False},
         }
 
     async def test_duplicate_like_still_returns_real_state(self, authenticated_client, test_post):
@@ -291,5 +291,5 @@ class TestLikeReturnsPost:
         again = await gql(authenticated_client, self.LIKE, id=post_id)
 
         assert again["data"]["likePost"] == {
-            "success": False, "post": {"id": test_post.id, "likesCount": 1, "isLiked": True},
+            "success": False, "post": {"id": post_id, "likesCount": 1, "isLiked": True},
         }

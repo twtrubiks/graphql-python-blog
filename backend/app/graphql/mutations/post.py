@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from datetime import datetime, timezone
+from typing import Optional
 
 import strawberry
 from sqlalchemy import select
@@ -164,6 +165,8 @@ async def update_post(
 class DeletePostResult:
     success: bool
     message: str
+    # 被刪除的文章 id，讓前端的快取把這篇文章從所有列表移除
+    deleted_id: Optional[strawberry.ID] = None
 
 
 async def delete_post(
@@ -198,7 +201,8 @@ async def delete_post(
 
     return DeletePostResult(
         success=True,
-        message="Post deleted successfully"
+        message="Post deleted successfully",
+        deleted_id=strawberry.ID(str(post_id)),
     )
 
 

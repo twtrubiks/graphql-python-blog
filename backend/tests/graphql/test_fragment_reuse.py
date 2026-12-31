@@ -222,7 +222,7 @@ class TestFragmentReuse:
         assert post_data is not None
 
         # 驗證 PostFull Fragment 的欄位
-        assert post_data["id"] == post.id
+        assert post_data["id"] == str(post.id)
         assert post_data["title"] == "Test Post"
         assert "content" in post_data
         assert "excerpt" in post_data

@@ -60,7 +60,7 @@ class TestAddCommentMutation:
         assert data["id"] is not None
         assert data["content"] == "這是一個很棒的文章！"
         assert data["author"]["username"] == "testuser"
-        assert data["post"]["id"] == test_post.id
+        assert data["post"]["id"] == str(test_post.id)
         assert data["post"]["title"] == test_post.title
         assert data["createdAt"] is not None
         # 前端用 isDeleted 決定要不要顯示這則留言
@@ -578,7 +578,7 @@ class TestUpdateCommentMutation:
         assert data["message"] == "評論已成功編輯"
         assert data["comment"]["content"] == "已編輯的內容"
         assert data["comment"]["author"] == {"username": test_user.username}
-        assert data["comment"]["post"] == {"id": test_post.id, "title": test_post.title}
+        assert data["comment"]["post"] == {"id": str(test_post.id), "title": test_post.title}
         # updated_at 應該被更新
         assert data["comment"]["updatedAt"] is not None
 

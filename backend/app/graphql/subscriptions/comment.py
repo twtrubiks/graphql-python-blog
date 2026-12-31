@@ -4,17 +4,18 @@
 三個事件以「文章 ID」為主題、各自獨立的 in-process pub/sub channel：
 - commentAdded   : 新增評論（推送完整 Comment）
 - commentUpdated : 編輯評論（推送完整 Comment，前端以 id 覆蓋內容）
-- commentDeleted : 刪除評論（只推送 commentId / postId / totalComments）
+- commentDeleted : 刪除評論（推送 commentId / postId / totalComments，以及公開文章的 post）
 
 channel 分開而非共用一個帶 type 欄位的事件，是為了與現有
 postPublished / postDeleted 的「一個事件一個 subscription」風格一致。
 """
 
 import strawberry
-from typing import AsyncGenerator, Generic, TypeVar
+from typing import AsyncGenerator, Generic, Optional, TypeVar
 import asyncio
 
 from app.graphql.types.comment import Comment
+from app.graphql.types.post import PostType
 from app.models.post import Post
 
 
@@ -78,6 +79,8 @@ class CommentDeletedPayload:
     post_id: strawberry.ID
     # 刪除後該文章剩餘的評論數（伺服器計算的絕對值，前端不自行 -1）
     total_comments: int
+    # 文章（只帶 id 與 totalComments 就能讓前端快取更新留言數）；文章不是公開狀態時為 None
+    post: Optional[PostType] = None
 
 
 class CommentDeletedEvent(PostScopedEvent[CommentDeletedPayload]):

@@ -309,7 +309,7 @@ class TestPostPublishedIntegration:
 
             # 📝 確認訂閱者收到通知
             received_post = await asyncio.wait_for(queue.get(), timeout=2.0)
-            assert received_post.id == post.id
+            assert received_post.id == str(post.id)
             assert received_post.title == "待發布的文章"
         finally:
             PostEvent.unsubscribe(queue)
