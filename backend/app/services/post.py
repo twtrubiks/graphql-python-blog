@@ -2,12 +2,52 @@ from typing import Optional, List, Tuple
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc, func, and_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload, selectinload
 from app.models.post import Post, PostStatus
 from app.models.tag import Tag, post_tags
 from app.models.follow import Follow
 from app.services.tag import TagService
 from slugify import slugify
+
+
+MAX_TITLE_LENGTH = 255  # posts.title 的欄位長度
+# posts.slug 的欄位長度是 255；留空間給重複時加上的 "-2"、"-3" 等後綴
+MAX_SLUG_LENGTH = 200
+
+
+def make_slug(text: str) -> str:
+    """
+    把標題或使用者指定的 slug 轉成可以放在網址裡的字串。
+
+    - 中文會轉成拼音，一個字變成好幾個字母，所以要限制長度（否則幾十個中文字就超過欄位長度）
+    - 全是符號或 emoji 時 slugify 的結果是空字串，文章會變成無法用 slug 查到，改用固定的 "post"
+    """
+    return slugify(text, max_length=MAX_SLUG_LENGTH) or "post"
+
+
+def validate_title(title: str) -> str:
+    """回傳去掉前後空白的標題；不合規則時拋出 ValueError"""
+    title = title.strip() if title else ""
+    if not title:
+        raise ValueError("Title cannot be empty")
+    if len(title) > MAX_TITLE_LENGTH:
+        raise ValueError(f"Title cannot be longer than {MAX_TITLE_LENGTH} characters")
+    return title
+
+
+async def commit_or_conflict(session: AsyncSession) -> None:
+    """
+    commit；撞到 unique 約束時回報可以理解的錯誤。
+
+    「先查有沒有重複、沒有才寫入」擋不住兩個同時送出的請求：兩邊都查到沒有重複，
+    後寫入的那個在 commit 時被資料庫的 unique 約束擋下（例如同標題產生相同的 slug）。
+    """
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise ValueError("Conflict with another request, please try again")
 
 
 class PostService:
@@ -44,11 +84,10 @@ class PostService:
         tag_names: Optional[List[str]] = None
     ) -> Post:
         """Create a new post"""
+        title = validate_title(title)
+
         # Generate slug if not provided
-        if not slug:
-            base_slug = slugify(title)
-        else:
-            base_slug = slugify(slug)
+        base_slug = make_slug(slug) if slug and slug.strip() else make_slug(title)
 
         # Ensure slug is unique with optimized query
         slug = await PostService._ensure_unique_slug(session, base_slug)
@@ -73,8 +112,8 @@ class PostService:
             post.tags = tags
 
         session.add(post)
-        await session.commit()
-        
+        await commit_or_conflict(session)
+
         # Reload with relationships to avoid lazy loading issues
         result = await session.execute(
             select(Post)
@@ -154,8 +193,12 @@ class PostService:
 
         # Apply search filter
         if search and search.strip():
-            search_term = f"%{search.strip()}%"
-            search_condition = Post.title.ilike(search_term) | Post.content.ilike(search_term)
+            # autoescape：使用者輸入的 % 和 _ 當成一般字元，而不是 LIKE 的萬用字元
+            search_term = search.strip()
+            search_condition = (
+                Post.title.icontains(search_term, autoescape=True)
+                | Post.content.icontains(search_term, autoescape=True)
+            )
             query = query.where(search_condition)
             count_query = count_query.where(search_condition)
 
@@ -167,7 +210,7 @@ class PostService:
         query = query.options(selectinload(Post.tags))
 
         # Order by created_at descending (newest first)
-        query = query.order_by(desc(Post.created_at))
+        query = query.order_by(desc(Post.created_at), desc(Post.id))
 
         # Get total count
         total_count_result = await session.execute(count_query)
@@ -235,7 +278,7 @@ class PostService:
                 joinedload(Post.author),
                 selectinload(Post.tags)
             )
-            .order_by(desc(Post.created_at))
+            .order_by(desc(Post.created_at), desc(Post.id))
         )
     
     @staticmethod
@@ -320,7 +363,7 @@ class PostService:
                 joinedload(Post.author),
                 selectinload(Post.tags)
             )
-            .order_by(desc(Post.created_at))
+            .order_by(desc(Post.created_at), desc(Post.id))
         )
     
     @staticmethod
@@ -341,7 +384,7 @@ class PostService:
                 joinedload(Post.author),
                 selectinload(Post.tags)
             )
-            .order_by(desc(Post.created_at))
+            .order_by(desc(Post.created_at), desc(Post.id))
         )
     
     @staticmethod
@@ -455,9 +498,7 @@ class PostService:
     ) -> None:
         """套用欄位更新"""
         if title is not None:
-            if not title.strip():
-                raise ValueError("Title cannot be empty")
-            post.title = title.strip()
+            post.title = validate_title(title)
 
         if content is not None:
             if not content.strip():
@@ -482,6 +523,10 @@ class PostService:
         """套用 slug 更新（含唯一性檢查）"""
         if slug is None:
             return
+        # 和建立文章時一樣正規化：slug 會放在網址裡，不能有空白、斜線、問號等字元
+        if not slugify(slug):
+            raise ValueError("Slug must contain letters or numbers")
+        slug = make_slug(slug)
         existing = await session.execute(
             select(Post).where(Post.slug == slug, Post.id != post.id)
         )
@@ -523,7 +568,7 @@ class PostService:
             post.tags = tags
 
         post.updated_at = datetime.now(timezone.utc)
-        await session.commit()
+        await commit_or_conflict(session)
         return await PostService._reload_post_with_relations(session, post.id)
 
     @staticmethod
@@ -576,7 +621,7 @@ class PostService:
                 joinedload(Post.author),
                 selectinload(Post.tags)
             )
-            .order_by(desc(Post.created_at))
+            .order_by(desc(Post.created_at), desc(Post.id))
             .offset((page - 1) * limit)
             .limit(limit)
         )
@@ -630,7 +675,7 @@ class PostService:
                 joinedload(Post.author),
                 selectinload(Post.tags)
             )
-            .order_by(desc(Post.created_at))
+            .order_by(desc(Post.created_at), desc(Post.id))
             .offset((page - 1) * limit)
             .limit(limit)
         )

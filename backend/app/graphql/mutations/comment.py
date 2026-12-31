@@ -1,5 +1,8 @@
+from typing import Optional
+
 import strawberry
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.graphql.types.post import PostType
 from app.core.deps import get_current_user_id
 from app.services.comment import CommentService
 from app.graphql.types.comment import Comment as CommentType, CommentMutationResponse, UpdateCommentInput
@@ -9,6 +12,17 @@ from app.graphql.subscriptions.comment import (
     CommentDeletedEvent,
     CommentDeletedPayload,
 )
+
+
+def _post_visible_to(post, viewer_id: Optional[int]) -> Optional[PostType]:
+    """
+    留言附帶的文章：只有看得到這篇文章的人才拿得到，否則是 None。
+
+    文章可能在留言之後被取消發布或刪除；留言者仍然可以編輯自己的留言，
+    但不能藉由回傳的 comment.post 讀到草稿的標題與內容。
+    用 from_columns 而不是直接傳 ORM 物件：ORM 的 Post 沒有 PostType 的欄位（excerpt 等），查詢時會出錯。
+    """
+    return PostType.from_columns(post) if post.is_visible_to(viewer_id) else None
 
 
 @strawberry.type
@@ -39,13 +53,14 @@ class CommentMutation:
                 user_id=user_id
             )
             
-            # 轉換為 GraphQL type
-            comment_type = CommentType.from_model(comment, post=comment.post)
-            
-            # 發送即時通知給訂閱者
-            await CommentEvent.publish(str(post_id), comment_type)
-            
-            return comment_type
+            # 發送即時通知給訂閱者。訂閱者可能是任何人，事件裡的 post 只在文章公開時附上；
+            # 頻道用資料庫裡的 post_id，而不是客戶端傳來的字串（" 7"、"07" 都是文章 7，卻會發到不同頻道）
+            await CommentEvent.publish(
+                str(comment.post_id),
+                CommentType.from_model(comment, post=_post_visible_to(comment.post, None)),
+            )
+
+            return CommentType.from_model(comment, post=_post_visible_to(comment.post, user_id))
             
         except ValueError as e:
             raise Exception(str(e))
@@ -123,16 +138,16 @@ class CommentMutation:
                 user_id=user_id
             )
 
-            # 轉換為 GraphQL type
-            comment_type = CommentType.from_model(comment, post=comment.post)
-
-            # 發送即時通知給訂閱者
-            await CommentUpdatedEvent.publish(str(comment.post_id), comment_type)
+            # 發送即時通知給訂閱者（事件裡的 post 只在文章公開時附上）
+            await CommentUpdatedEvent.publish(
+                str(comment.post_id),
+                CommentType.from_model(comment, post=_post_visible_to(comment.post, None)),
+            )
 
             return CommentMutationResponse(
                 success=True,
                 message="評論已成功編輯",
-                comment=comment_type
+                comment=CommentType.from_model(comment, post=_post_visible_to(comment.post, user_id))
             )
 
         except ValueError as e:

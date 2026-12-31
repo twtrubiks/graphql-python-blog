@@ -87,7 +87,7 @@ class PostCommentsLoader(DataLoader):
             .options(selectinload(Comment.author))
             .where(Comment.post_id.in_(post_ids))
             .where(Comment.deleted_at.is_(None))  # 排除已刪除的評論
-            .order_by(Comment.created_at.asc())  # 改為升序，最早的評論在前
+            .order_by(Comment.created_at.asc(), Comment.id.asc())  # 改為升序，最早的評論在前
         )
         comments = result.scalars().all()
 

@@ -73,7 +73,7 @@ async def get_users(
         query = query.where(User.is_active == is_active)
 
     # 預設按創建時間降序排列（最新的在前）
-    query = query.order_by(User.created_at.desc())
+    query = query.order_by(User.created_at.desc(), User.id.desc())  # 同時間建立的以 id 決定，分頁才不會重複或漏人
 
     # 分頁處理
     offset = (page - 1) * limit

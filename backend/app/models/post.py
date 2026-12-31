@@ -49,5 +49,14 @@ class Post(Base):
     comments = relationship("Comment", back_populates="post", cascade="all, delete-orphan")
     likes = relationship("Like", back_populates="post", cascade="all, delete-orphan")
 
+    def is_visible_to(self, user_id) -> bool:
+        """
+        這個使用者（None 代表未登入）看不看得到這篇文章：
+        已發布的文章所有人可見，草稿／封存只有作者可見，已軟刪除的沒有人可見。
+        """
+        if self.deleted_at is not None:
+            return False
+        return self.status == PostStatus.PUBLISHED or (user_id is not None and self.author_id == user_id)
+
     def __repr__(self):
         return f"<Post(id={self.id}, title='{self.title[:30]}', status={self.status})>"

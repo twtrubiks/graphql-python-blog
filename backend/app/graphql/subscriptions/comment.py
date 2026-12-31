@@ -15,6 +15,7 @@ from typing import AsyncGenerator, Generic, TypeVar
 import asyncio
 
 from app.graphql.types.comment import Comment
+from app.models.post import Post
 
 
 T = TypeVar("T")
@@ -83,12 +84,32 @@ class CommentDeletedEvent(PostScopedEvent[CommentDeletedPayload]):
     """評論刪除事件管理器"""
 
 
+async def _visible_post_channel(info: strawberry.Info, post_id: strawberry.ID) -> str:
+    """
+    確認訂閱者看得到這篇文章，回傳頻道名稱（正規化後的文章 ID）。
+
+    草稿／封存文章只有作者能訂閱：否則任何人只要猜 ID 就能即時收到作者在草稿上的留言。
+    用獨立的 session 查完就歸還連線，訂閱期間不占用連線池。
+    """
+    try:
+        post_pk = int(post_id)
+    except ValueError:
+        raise Exception("文章不存在")
+
+    async with info.context.session_factory() as db:
+        post = await db.get(Post, post_pk)
+
+    if post is None or not post.is_visible_to(info.context.user_id):
+        raise Exception("文章不存在")
+    return str(post_pk)
+
+
 @strawberry.type
 class CommentSubscription:
     @strawberry.subscription
-    async def comment_added(self, post_id: strawberry.ID) -> AsyncGenerator[Comment, None]:
+    async def comment_added(self, info: strawberry.Info, post_id: strawberry.ID) -> AsyncGenerator[Comment, None]:
         """訂閱特定文章的新評論"""
-        post_id_str = str(post_id)
+        post_id_str = await _visible_post_channel(info, post_id)
         queue = CommentEvent.subscribe(post_id_str)
 
         try:
@@ -99,9 +120,9 @@ class CommentSubscription:
             CommentEvent.unsubscribe(post_id_str, queue)
 
     @strawberry.subscription
-    async def comment_updated(self, post_id: strawberry.ID) -> AsyncGenerator[Comment, None]:
+    async def comment_updated(self, info: strawberry.Info, post_id: strawberry.ID) -> AsyncGenerator[Comment, None]:
         """訂閱特定文章的評論編輯"""
-        post_id_str = str(post_id)
+        post_id_str = await _visible_post_channel(info, post_id)
         queue = CommentUpdatedEvent.subscribe(post_id_str)
 
         try:
@@ -112,9 +133,9 @@ class CommentSubscription:
             CommentUpdatedEvent.unsubscribe(post_id_str, queue)
 
     @strawberry.subscription
-    async def comment_deleted(self, post_id: strawberry.ID) -> AsyncGenerator[CommentDeletedPayload, None]:
+    async def comment_deleted(self, info: strawberry.Info, post_id: strawberry.ID) -> AsyncGenerator[CommentDeletedPayload, None]:
         """訂閱特定文章的評論刪除"""
-        post_id_str = str(post_id)
+        post_id_str = await _visible_post_channel(info, post_id)
         queue = CommentDeletedEvent.subscribe(post_id_str)
 
         try:

@@ -4,7 +4,8 @@ from sqlalchemy import select, and_, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from app.models.comment import Comment
-from app.models.post import Post, PostStatus
+from app.models.post import Post
+from app.graphql.utils import MAX_PAGE_SIZE
 
 
 class CommentService:
@@ -22,15 +23,11 @@ class CommentService:
             raise ValueError("評論內容不能為空")
 
         # 檢查文章是否存在（已軟刪除的文章視同不存在）
+        # 未發布的文章只有作者本人可以評論；對其他人來說視同不存在，
+        # 錯誤訊息也要相同，否則可以用「不能評論未發布的文章」來探測哪些 id 是草稿
         post = await db.get(Post, post_id)
-        if post is None or post.deleted_at is not None:
+        if post is None or not post.is_visible_to(user_id):
             raise ValueError("文章不存在")
-
-        # 檢查文章是否已發布（根據業務需求，可能允許作者評論草稿）
-        if post.status != PostStatus.PUBLISHED:
-            # 如果是作者本人，可以評論自己的草稿
-            if post.author_id != user_id:
-                raise ValueError("不能評論未發布的文章")
 
         # 創建評論
         comment = Comment(
@@ -60,12 +57,13 @@ class CommentService:
             )
         ).options(
             selectinload(Comment.author)
-        ).order_by(Comment.created_at)  # 按創建時間排序
+        ).order_by(Comment.created_at, Comment.id)  # 按創建時間排序；同時間的以 id 決定，分頁才穩定
 
-        if limit:
-            query = query.limit(limit)
-        if offset:
-            query = query.offset(offset)
+        # 負數會變成資料庫錯誤；limit 為 0 以前被當成「沒有指定」而回傳全部
+        if limit is not None:
+            query = query.limit(min(max(limit, 1), MAX_PAGE_SIZE))
+        if offset is not None:
+            query = query.offset(max(offset, 0))
 
         result = await db.execute(query)
         return result.scalars().all()

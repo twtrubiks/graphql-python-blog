@@ -238,7 +238,8 @@ class TestAddCommentMutation:
 
         data = response.json()
         assert data["data"] is None
-        assert data["errors"][0]["message"] == "不能評論未發布的文章"
+        # 和「文章不存在」同一個訊息：不能讓人從錯誤訊息探測哪些 id 是草稿
+        assert data["errors"][0]["message"] == "文章不存在"
 
 
 @pytest.mark.asyncio

@@ -18,7 +18,7 @@ from app.core.auth import require_auth
 MAX_BIO_LENGTH = 200
 URL_PATTERN = re.compile(
     r'^https?://'  # http:// 或 https://
-    r'(?:(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\.)+[A-Z]{2,6}\.?|'  # 域名
+    r'(?:(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\.)+[A-Z]{2,63}\.?|'  # 域名（TLD 最長 63 個字元，例如 .website、.photography）
     r'localhost|'  # localhost
     r'\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})'  # IP
     r'(?::\d+)?'  # 可選的埠號

@@ -76,6 +76,14 @@ from app.graphql.subscriptions.comment import (
     CommentSubscription,
 )
 from app.graphql.types.comment import Comment
+from app.core.database import create_session_factory
+from app.models.post import Post, PostStatus
+from tests.utils import FakeSubscriptionInfo
+
+
+def public_info(test_engine, user_id=None) -> FakeSubscriptionInfo:
+    """訂閱者的 context；user_id 為 None 代表未登入的訪客"""
+    return FakeSubscriptionInfo(user_id=user_id, session_factory=create_session_factory(test_engine))
 
 
 @pytest.mark.asyncio
@@ -251,10 +259,10 @@ class TestCommentSubscription:
         # 當沒有訂閱者時，應該刪除 post_id 的 key
         assert post_id not in CommentEvent._subscribers
     
-    async def test_comment_subscription_resolver(self):
+    async def test_comment_subscription_resolver(self, test_engine, test_post):
         """測試 GraphQL subscription resolver"""
         subscription = CommentSubscription()
-        post_id = "test_post"
+        post_id = str(test_post.id)  # 訂閱前會確認文章存在且看得到
         
         # 創建測試評論
         test_comment = Comment(
@@ -265,7 +273,7 @@ class TestCommentSubscription:
         )
         
         # 開始訂閱
-        subscription_gen = subscription.comment_added(post_id)
+        subscription_gen = subscription.comment_added(info=public_info(test_engine), post_id=post_id)
         
         # 在另一個協程中發布評論
         async def publish_after_delay():
@@ -346,13 +354,13 @@ class TestCommentUpdatedSubscription:
         CommentEvent.unsubscribe(post_id, added_queue)
         CommentUpdatedEvent.unsubscribe(post_id, updated_queue)
 
-    async def test_comment_updated_resolver(self):
+    async def test_comment_updated_resolver(self, test_engine, test_post):
         """GraphQL subscription resolver 應 yield 編輯後的評論"""
         subscription = CommentSubscription()
-        post_id = "test_post_updated"
+        post_id = str(test_post.id)  # 訂閱前會確認文章存在且看得到
         updated = _make_comment("c1", "edited via resolver")
 
-        gen = subscription.comment_updated(post_id)
+        gen = subscription.comment_updated(info=public_info(test_engine), post_id=post_id)
 
         async def publish_after_delay():
             await asyncio.sleep(0.1)
@@ -421,13 +429,13 @@ class TestCommentDeletedSubscription:
         CommentEvent.unsubscribe(post_id, added_queue)
         CommentDeletedEvent.unsubscribe(post_id, deleted_queue)
 
-    async def test_comment_deleted_resolver(self):
+    async def test_comment_deleted_resolver(self, test_engine, test_post):
         """GraphQL subscription resolver 應 yield 刪除事件 payload"""
         subscription = CommentSubscription()
-        post_id = "test_post_deleted"
+        post_id = str(test_post.id)  # 訂閱前會確認文章存在且看得到
         payload = CommentDeletedPayload(comment_id="c9", post_id=post_id, total_comments=2)
 
-        gen = subscription.comment_deleted(post_id)
+        gen = subscription.comment_deleted(info=public_info(test_engine), post_id=post_id)
 
         async def publish_after_delay():
             await asyncio.sleep(0.1)
@@ -458,3 +466,68 @@ async def test_each_event_class_has_its_own_subscribers():
     assert list(FirstEvent._subscribers) == ["1"]
     assert SecondEvent._subscribers == {}
 
+
+
+@pytest.mark.asyncio
+class TestCommentSubscriptionVisibility:
+    """草稿／封存／已刪除文章的留言事件只有看得到文章的人能訂閱"""
+
+    @pytest.fixture
+    async def draft_post(self, test_session, test_user):
+        post = Post(title="草稿", slug="draft", content="還沒公開的內容",
+                    status=PostStatus.DRAFT, author_id=test_user.id)
+        test_session.add(post)
+        await test_session.commit()
+        return post
+
+    @pytest.mark.parametrize("field", ["comment_added", "comment_updated", "comment_deleted"])
+    async def test_anonymous_cannot_subscribe_to_draft(self, test_engine, draft_post, field):
+        gen = getattr(CommentSubscription(), field)(info=public_info(test_engine), post_id=str(draft_post.id))
+
+        with pytest.raises(Exception, match="^文章不存在$"):
+            await anext(gen)
+        assert str(draft_post.id) not in CommentEvent._subscribers
+
+    async def test_other_user_cannot_subscribe_to_draft(self, test_engine, draft_post, user_factory):
+        other = await user_factory.create()
+        gen = CommentSubscription().comment_added(
+            info=public_info(test_engine, user_id=other.id), post_id=str(draft_post.id)
+        )
+
+        with pytest.raises(Exception, match="^文章不存在$"):
+            await anext(gen)
+
+    async def test_author_can_subscribe_to_own_draft(self, test_engine, draft_post, test_user):
+        channel = str(draft_post.id)
+        gen = CommentSubscription().comment_added(
+            info=public_info(test_engine, user_id=test_user.id), post_id=channel
+        )
+
+        async def publish_after_delay():
+            await asyncio.sleep(0.1)
+            await CommentEvent.publish(channel, _make_comment("c1", "作者自己的留言"))
+
+        task = asyncio.create_task(publish_after_delay())
+        assert (await anext(gen)).content == "作者自己的留言"
+        await task
+        await gen.aclose()
+
+    @pytest.mark.parametrize("post_id", ["999999", "abc"])
+    async def test_cannot_subscribe_to_missing_post(self, test_engine, post_id):
+        gen = CommentSubscription().comment_added(info=public_info(test_engine), post_id=post_id)
+
+        with pytest.raises(Exception, match="^文章不存在$"):
+            await anext(gen)
+
+    async def test_channel_uses_normalized_post_id(self, test_engine, test_post):
+        """訂閱 " 7" 或 "07" 都是文章 7，要和 mutation 發布事件用的頻道一致"""
+        gen = CommentSubscription().comment_added(info=public_info(test_engine), post_id=f" 0{test_post.id}")
+        pending = asyncio.ensure_future(anext(gen))
+        await asyncio.sleep(0.05)
+
+        assert list(CommentEvent._subscribers) == [str(test_post.id)]
+
+        pending.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await pending
+        assert CommentEvent._subscribers == {}  # 取消時 finally 已經清掉訂閱
