@@ -33,47 +33,62 @@
 		if (currentUrl === lastUrl) return;
 		lastUrl = currentUrl;
 
-		const q = page.url.searchParams.get('q');
+		// 網址是唯一的資料來源：搜尋、上一頁、從導覽列點進來都走這裡
+		const q = page.url.searchParams.get('q')?.trim() ?? '';
+		searchTerm = q;
 		if (q) {
-			searchTerm = q;
-			performSearch();
+			performSearch(q);
+		} else {
+			// 回到沒有 q 的網址（例如按上一頁）時清掉上一次的結果
+			latestRequest++;
+			searchResults = [];
+			hasSearched = false;
+			isLoading = false;
+			error = null;
 		}
 	});
 
-	async function performSearch() {
-		if (!searchTerm.trim()) return;
+	// 每次查詢的序號；回應回來時如果已經不是最新的查詢就丟掉，
+	// 否則連續搜尋 a、b 而 a 比較晚回來時，畫面會顯示 a 的結果、輸入框卻是 b
+	let latestRequest = 0;
 
+	async function performSearch(term: string) {
+		const request = ++latestRequest;
 		isLoading = true;
 		hasSearched = true;
 		error = null;
 
 		try {
-			const result = await searchStore.fetch({
-				variables: { term: searchTerm.trim() }
-			});
+			const result = await searchStore.fetch({ variables: { term } });
+			if (request !== latestRequest) return;
 			searchResults = result.data?.search || [];
 		} catch (err) {
+			if (request !== latestRequest) return;
 			console.error('Search failed:', err);
 			error = '搜尋時發生錯誤，請稍後再試';
 			searchResults = [];
 		} finally {
-			isLoading = false;
+			if (request === latestRequest) isLoading = false;
 		}
 	}
 
 	async function handleSearch() {
-		if (!searchTerm.trim()) return;
+		const term = searchTerm.trim();
+		if (!term) return;
 
-		// 更新 URL
+		// 只更新網址，查詢由上面的 $effect 觸發（這裡再查一次的話每次搜尋會送出兩個請求）
 		const url = new URL(page.url);
-		url.searchParams.set('q', searchTerm.trim());
+		if (url.searchParams.get('q') === term) {
+			performSearch(term); // 同一個詞再搜尋一次：網址沒變，effect 不會觸發
+			return;
+		}
+		url.searchParams.set('q', term);
 		await goto(url.toString(), { keepFocus: true, replaceState: false });
-
-		await performSearch();
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
-		if (event.key === 'Enter') {
+		// 輸入法選字中按 Enter 是「確認選字」，不是送出搜尋
+		if (event.key === 'Enter' && !event.isComposing) {
 			handleSearch();
 		}
 	}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { highlightText } from '$lib/utils/highlight';
 	interface Author {
 		id: string;
 		username: string;
@@ -26,23 +27,6 @@
 
 	let { postId, title, slug, excerpt, createdAt, author, tags = [], totalComments, likesCount, searchQuery = '' }: Props = $props();
 
-	// 高亮搜尋結果工具函數
-	function escapeHtml(str: string): string {
-		const map: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-		return str.replace(/[&<>"']/g, (m) => map[m]);
-	}
-
-	function escapeRegex(str: string): string {
-		return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-	}
-
-	function highlightText(text: string, query: string): string {
-		if (!text) return '';
-		if (!query?.trim()) return escapeHtml(text);
-		const escaped = escapeHtml(text);
-		const regex = new RegExp(`(${escapeRegex(query.trim())})`, 'gi');
-		return escaped.replace(regex, '<mark class="bg-yellow-200 px-0.5 rounded">$1</mark>');
-	}
 
 	function formatDate(dateString: string) {
 		const date = new Date(dateString);

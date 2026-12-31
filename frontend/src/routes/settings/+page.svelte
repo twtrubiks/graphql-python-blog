@@ -35,10 +35,12 @@
 		try {
 			const result = await updateMeStore.mutate({
 				input: {
-					username: username.trim() || null,
-					fullName: fullName.trim() || null,
-					bio: bio.trim() || null,
-					avatarUrl: avatarUrl.trim() || null
+					username: username.trim(),
+					// 清空欄位時要送空字串：後端把 null 當成「這個欄位不更新」，
+					// 送 null 的話清不掉，畫面卻顯示「個人資料已更新」
+					fullName: fullName.trim(),
+					bio: bio.trim(),
+					avatarUrl: avatarUrl.trim()
 				}
 			});
 

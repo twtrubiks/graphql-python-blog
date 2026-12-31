@@ -344,6 +344,29 @@
 		}
 	}
 
+	/**
+	 * 套用按讚／取消按讚的結果。
+	 *
+	 * 畫面以伺服器回傳的 post 為準，不自己 +1／-1：
+	 * 畫面上的 isLiked 可能已經過期（例如在另一個分頁按過讚），這時 success 為 false，
+	 * 但回傳的 post 帶著真正的狀態，可以把畫面校正回來。
+	 */
+	function applyLikeResult(
+		payload:
+			| { success: boolean; message: string; post: { likesCount: number; isLiked: boolean } | null }
+			| null
+			| undefined,
+		fallbackMessage: string
+	) {
+		if (payload?.post) {
+			post.isLiked = payload.post.isLiked;
+			post.likesCount = payload.post.likesCount;
+		}
+		if (!payload?.success) {
+			notifications.error(payload?.message || fallbackMessage);
+		}
+	}
+
 	async function handleLike() {
 		if (!auth.isAuthenticated) {
 			notifications.warning('請先登入才能按讚', { duration: 3000 });
@@ -358,23 +381,13 @@
 				const result = await unlikePostStore.mutate({
 					postId: post.id
 				});
-				if (result.data?.unlikePost?.success) {
-					post.isLiked = false;
-					post.likesCount -= 1;
-				} else {
-					notifications.error(result.data?.unlikePost?.message || '取消按讚失敗，請稍後再試');
-				}
+				applyLikeResult(result.data?.unlikePost, '取消按讚失敗，請稍後再試');
 			} else {
 				// Houdini expects variables directly, not wrapped in a variables object
 				const result = await likePostStore.mutate({
 					postId: post.id
 				});
-				if (result.data?.likePost) {
-					post.isLiked = true;
-					post.likesCount += 1;
-				} else {
-					notifications.error('按讚失敗，請稍後再試');
-				}
+				applyLikeResult(result.data?.likePost, '按讚失敗，請稍後再試');
 			}
 		} catch (err) {
 			console.error('Failed to toggle like:', err);

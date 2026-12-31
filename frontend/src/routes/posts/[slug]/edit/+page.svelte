@@ -50,7 +50,8 @@
 
 		try {
 			const slug = page.params.slug;
-			const result = await getPostStore.fetch({ variables: { id: slug } });
+			// 網址參數是 slug，要用 slug 查：放進 id 的話，純數字的 slug（例如標題是 20250101）會被當成文章 ID
+			const result = await getPostStore.fetch({ variables: { slug } });
 
 			if (result.data?.post) {
 				const post = result.data.post;
@@ -132,7 +133,8 @@
 					content,
 					excerpt,
 					status: publishStatus,
-					tags: selectedTags.length > 0 ? selectedTags : null
+					// 一律送出陣列：空陣列代表移除全部標籤；null 會被後端當成「標籤不更新」
+					tags: selectedTags
 				}
 			});
 

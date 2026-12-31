@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { highlightText } from '$lib/utils/highlight';
 	import { GetPostsStore, GetPostsByTagsStore, GetAllTagsStore } from '$houdini';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
@@ -183,7 +184,8 @@
 	}
 
 	function handleSearchKeydown(event: KeyboardEvent) {
-		if (event.key === 'Enter') {
+		// 輸入法選字中按 Enter 是「確認選字」，不是送出搜尋
+		if (event.key === 'Enter' && !event.isComposing) {
 			handleSearch();
 		}
 	}
@@ -197,23 +199,6 @@
 		}).format(date);
 	}
 
-	// 高亮搜尋結果工具函數
-	function escapeHtml(str: string): string {
-		const map: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-		return str.replace(/[&<>"']/g, (m) => map[m]);
-	}
-
-	function escapeRegex(str: string): string {
-		return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-	}
-
-	function highlightText(text: string, query: string): string {
-		if (!text) return '';
-		if (!query?.trim()) return escapeHtml(text);
-		const escaped = escapeHtml(text);
-		const regex = new RegExp(`(${escapeRegex(query.trim())})`, 'gi');
-		return escaped.replace(regex, '<mark class="bg-yellow-200 px-0.5 rounded">$1</mark>');
-	}
 </script>
 
 <svelte:head>

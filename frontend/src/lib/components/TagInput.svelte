@@ -67,6 +67,8 @@
 	}
 
 	function handleKeyDown(event: KeyboardEvent) {
+		// 輸入法選字中（注音、倉頡等）按 Enter 是「確認選字」，不是送出
+		if (event.isComposing) return;
 		if (event.key === 'Enter' || event.key === ',') {
 			event.preventDefault();
 			if (inputValue.trim()) {

@@ -104,6 +104,11 @@
 	async function handleSubmit(e: Event) {
 		e.preventDefault();
 
+		// 上一次送出留下的非欄位錯誤（例如網路失敗）要先清掉：
+		// 下面用「errors 是否為空」判斷能不能送出，不清的話之後每次送出都被擋住，只能重新整理
+		errors = { ...errors };
+		delete errors.general;
+
 		// Get values from form elements directly
 		const form = e.target as HTMLFormElement;
 		const formData = new FormData(form);
