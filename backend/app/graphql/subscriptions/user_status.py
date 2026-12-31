@@ -2,7 +2,7 @@ import strawberry
 from typing import AsyncGenerator
 import asyncio
 from enum import Enum
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy import select
 
 from app.models.user import User
@@ -87,7 +87,7 @@ class UserStatusEvent:
             user_id=strawberry.ID(user_id),
             username=username,
             status=status,
-            timestamp=datetime.now()
+            timestamp=datetime.now(timezone.utc)  # 帶時區，瀏覽器才不會當成自己的本地時間
         )
 
         for queue in cls._subscribers:
@@ -123,11 +123,13 @@ class UserStatusSubscription:
         if user_id is None:
             raise Exception("Authentication required")
 
-        # username 以資料庫為準，不信任客戶端
-        db = info.context.db_session
-        result = await db.execute(select(User).where(User.id == user_id))
-        user = result.scalar_one_or_none()
-        if user is None:
+        # username 以資料庫為準，不信任客戶端。
+        # 訂閱會一直開到 WebSocket 斷線，查完就要把連線還給連線池：
+        # 沿用 context 的 session 會讓每個訂閱者各占一條連線，約 30 人在線就把連線池占滿
+        async with info.context.session_factory() as db:
+            user = await db.scalar(select(User).where(User.id == user_id))
+        # 停用的帳號即使 token 還沒過期也不能上線
+        if user is None or not user.is_active:
             raise Exception("Authentication required")
 
         user_id_str = str(user_id)

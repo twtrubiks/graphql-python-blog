@@ -8,6 +8,7 @@ from app.graphql.subscriptions.user_status import (
     OnlineUserInfo,
 )
 from app.graphql.queries.user import get_online_users
+from app.core.database import create_session_factory
 from tests.utils import FakeSubscriptionInfo
 
 
@@ -146,7 +147,7 @@ class TestUserStatusSubscription:
         UserStatusEvent.unsubscribe(queue2)
         UserStatusEvent.unsubscribe(queue3)
     
-    async def test_user_status_subscription_resolver(self, test_session, user_factory):
+    async def test_user_status_subscription_resolver(self, test_engine, user_factory):
         """測試 GraphQL subscription resolver"""
         subscription = UserStatusSubscription()
 
@@ -159,7 +160,7 @@ class TestUserStatusSubscription:
         observer = UserStatusEvent.subscribe()
         subscribers_before = list(UserStatusEvent._subscribers)
         subscription_gen = subscription.user_status_changed(
-            info=FakeSubscriptionInfo(user_id=subscriber.id, db_session=test_session)
+            info=FakeSubscriptionInfo(user_id=subscriber.id, session_factory=create_session_factory(test_engine))
         )
 
         # 在另一個協程中發布狀態變更（由另一個用戶）
@@ -214,19 +215,46 @@ class TestUserStatusSubscription:
         with pytest.raises(Exception, match="^Authentication required$"):
             await anext(subscription_gen)
 
-    async def test_subscription_rejects_unknown_user(self, test_session):
+    async def test_subscription_rejects_unknown_user(self, test_engine):
         """token 有效但使用者已不存在時，拒絕訂閱，也不能廣播上線"""
         subscription = UserStatusSubscription()
         subscribers_before = list(UserStatusEvent._subscribers)
 
         subscription_gen = subscription.user_status_changed(
-            info=FakeSubscriptionInfo(user_id=999999, db_session=test_session)
+            info=FakeSubscriptionInfo(user_id=999999, session_factory=create_session_factory(test_engine))
         )
 
         with pytest.raises(Exception, match="^Authentication required$"):
             await anext(subscription_gen)
         assert UserStatusEvent._subscribers == subscribers_before
         assert UserStatusEvent.get_user_status("999999") == UserStatus.OFFLINE
+
+    async def test_subscription_rejects_disabled_user(self, test_engine, user_factory):
+        """帳號被停用後，尚未過期的 token 不能再訂閱，也不會顯示為在線"""
+        disabled = await user_factory.create(username="disabled_user", is_active=False)
+        subscription = UserStatusSubscription()
+        subscribers_before = list(UserStatusEvent._subscribers)
+
+        subscription_gen = subscription.user_status_changed(
+            info=FakeSubscriptionInfo(user_id=disabled.id, session_factory=create_session_factory(test_engine))
+        )
+
+        with pytest.raises(Exception, match="^Authentication required$"):
+            await anext(subscription_gen)
+        assert UserStatusEvent._subscribers == subscribers_before
+        assert UserStatusEvent.get_user_status(str(disabled.id)) == UserStatus.OFFLINE
+
+    async def test_status_change_timestamp_is_timezone_aware(self):
+        """timestamp 要帶時區：沒有時區的時間字串會被瀏覽器當成使用者的本地時間"""
+        queue = UserStatusEvent.subscribe()
+        try:
+            await UserStatusEvent.publish_status_change("tz_user", "tz", UserStatus.ONLINE)
+            change = queue.get_nowait()
+        finally:
+            UserStatusEvent.unsubscribe(queue)
+            UserStatusEvent._user_status.pop("tz_user", None)
+
+        assert change.timestamp.utcoffset() is not None
     
     async def test_default_offline_status(self):
         """測試預設離線狀態"""

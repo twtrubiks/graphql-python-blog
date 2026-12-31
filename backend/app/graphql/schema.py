@@ -51,6 +51,7 @@ from app.graphql.subscriptions.post import PostSubscription
 from app.graphql.subscriptions.followed_user_post import FollowedUserPostSubscription
 from app.graphql.subscriptions.post_deleted import PostDeletedSubscription
 from app.graphql.permissions import IsAuthenticated
+from app.graphql.stream_scope import ReleaseDatabaseAfterStreamResult
 
 
 @strawberry.type
@@ -179,6 +180,8 @@ schema = strawberry.Schema(
         lambda: QueryDepthLimiter(max_depth=10),
         # 沒被 resolver 攔下的資料庫錯誤一律換成通用訊息；同樣以 factory 傳入，避免請求之間共用狀態
         lambda: MaskErrors(should_mask_error=is_database_error, error_message="伺服器發生錯誤，請稍後再試"),
+        # WebSocket 上每送出一筆結果就歸還資料庫連線，避免訂閱者占滿連線池
+        ReleaseDatabaseAfterStreamResult,
     ]
 )
 

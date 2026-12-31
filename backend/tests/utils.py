@@ -9,16 +9,17 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 class FakeSubscriptionContext:
     """模擬 subscription resolver 的 GraphQL context（提供已認證的 user_id）"""
 
-    def __init__(self, user_id=None, db_session=None):
+    def __init__(self, user_id=None, db_session=None, session_factory=None):
         self.user_id = user_id
         self.db_session = db_session
+        self.session_factory = session_factory
 
 
 class FakeSubscriptionInfo:
     """模擬 strawberry.Info，用於直接呼叫 subscription resolver 的單元測試"""
 
-    def __init__(self, user_id=None, db_session=None):
-        self.context = FakeSubscriptionContext(user_id, db_session)
+    def __init__(self, user_id=None, db_session=None, session_factory=None):
+        self.context = FakeSubscriptionContext(user_id, db_session, session_factory)
 
 
 def insert_after_existence_check(monkeypatch, session: AsyncSession, engine: AsyncEngine, row):

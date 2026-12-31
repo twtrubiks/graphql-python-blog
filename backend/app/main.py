@@ -29,6 +29,7 @@ from app.core.config import settings
 from app.core.database import init_db, close_db, get_async_session, get_session_factory
 from app.graphql.schema import schema
 from app.graphql.dataloaders import DataLoaderContext
+from app.graphql.stream_scope import current_stream_scope
 from app.core.security import decode_access_token
 
 # 哨兵值，用於區分「未初始化」和「None」
@@ -83,7 +84,7 @@ class GraphQLContext(BaseContext):
     """
     def __init__(self, db_session: AsyncSession, session_factory: async_sessionmaker[AsyncSession]):
         super().__init__()  # 設定 request / response 等屬性的初始值，GraphQLRouter 之後會填入
-        self.db_session = db_session
+        self._db_session = db_session
         self.session_factory = session_factory  # 背景工作用，不能沿用請求結束就關閉的 db_session
         self._dataloaders = None  # 延遲初始化，提升效能
         self._user_id: Any = _UNSET  # 使用哨兵值區分「未初始化」和「None」
@@ -101,6 +102,23 @@ class GraphQLContext(BaseContext):
         return getattr(self, key)
 
     @property
+    def is_websocket(self) -> bool:
+        """strawberry 會把 WebSocket 物件放進 self.request"""
+        return isinstance(self.request, WebSocket)
+
+    @property
+    def db_session(self) -> AsyncSession:
+        """
+        HTTP：整個請求共用的 session。
+        WebSocket：目前這個操作的 session，每送出一筆結果就釋放（見 app/graphql/stream_scope.py），
+        不會一路占著連線池直到斷線。
+        """
+        scope = current_stream_scope()
+        if scope is not None:
+            return scope.db_session
+        return self._db_session
+
+    @property
     def dataloaders(self) -> DataLoaderContext:
         """
         延遲初始化 DataLoader
@@ -111,6 +129,10 @@ class GraphQLContext(BaseContext):
         例如：查詢 10 篇文章的作者時，不會執行 10 次查詢，
         而是收集所有作者 ID，執行 1 次批次查詢。
         """
+        # WebSocket：DataLoader 跟著操作的 session 走，每筆結果重新建立，不會讀到上一個事件的快取
+        scope = current_stream_scope()
+        if scope is not None:
+            return scope.dataloaders
         if self._dataloaders is None:
             self._dataloaders = DataLoaderContext(self.db_session, self.user_id)
         return self._dataloaders
@@ -138,10 +160,9 @@ class GraphQLContext(BaseContext):
 
         result: Optional[int] = None
 
-        # WebSocket 連線（strawberry 會把 WebSocket 物件放進 self.request）：
-        # 瀏覽器的 WebSocket API 無法自訂 headers，
+        # WebSocket 連線：瀏覽器的 WebSocket API 無法自訂 headers，
         # graphql-ws 客戶端改以 connectionParams（connection_init payload）傳遞認證資訊
-        if isinstance(self.request, WebSocket):
+        if self.is_websocket:
             params = self.connection_params
             if isinstance(params, dict):
                 authorization = params.get("Authorization") or params.get("authorization")
