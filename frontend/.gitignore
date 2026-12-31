@@ -50,7 +50,7 @@ vite.config.ts.timestamp-*
 # Houdini generated files
 .houdini
 $houdini
-schema.graphql
+# schema.graphql 納入版控：前端 build 不必等後端啟動（由 scripts/export-schema.py 匯出）
 schema.json
 
 # TypeScript

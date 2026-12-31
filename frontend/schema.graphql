@@ -1,0 +1,230 @@
+directive @isOwnerOrSuperuser on FIELD_DEFINITION
+
+type AuthPayload {
+  token: String!
+  user: UserType!
+}
+
+type Comment {
+  author: UserType
+  content: String!
+  createdAt: DateTime!
+  deletedAt: DateTime
+  id: ID!
+  isDeleted: Boolean!
+  post: PostType
+  updatedAt: DateTime!
+}
+
+type CommentDeletedPayload {
+  commentId: ID!
+  postId: ID!
+  totalComments: Int!
+}
+
+type CommentMutationResponse {
+  comment: Comment
+  message: String
+  success: Boolean!
+}
+
+"""Date with time (isoformat)"""
+scalar DateTime
+
+type DeletePostResult {
+  message: String!
+  success: Boolean!
+}
+
+type FollowResponse {
+  follow: FollowType
+  message: String!
+  success: Boolean!
+}
+
+type FollowType {
+  createdAt: DateTime!
+  followed: UserType!
+  follower: UserType!
+  id: ID!
+}
+
+type LikeMutationResponse {
+  message: String!
+  post: PostType
+  success: Boolean!
+}
+
+type Mutation {
+  addComment(content: String!, postId: ID!): Comment!
+  createPost(input: PostInput!): PostType!
+  deleteComment(commentId: ID!): CommentMutationResponse!
+  deletePost(id: ID!): DeletePostResult!
+  echo(message: String!): String!
+  followUser(userId: ID!): FollowResponse!
+  likePost(postId: ID!): LikeMutationResponse!
+  login(email: String!, password: String!): AuthPayload!
+  publishPost(id: ID!): PostType!
+  register(email: String!, password: String!, username: String!): AuthPayload!
+  unfollowUser(userId: ID!): UnfollowResponse!
+  unlikePost(postId: ID!): LikeMutationResponse!
+  unpublishPost(id: ID!): PostType!
+  updateComment(commentId: ID!, input: UpdateCommentInput!): CommentMutationResponse!
+  updateMe(input: UpdateUserInput!): UserType!
+  updatePost(id: ID!, input: UpdatePostInput!): PostType!
+}
+
+type OnlineUserInfo {
+  userId: ID!
+  username: String!
+}
+
+type PageInfo {
+  currentPage: Int!
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  totalCount: Int!
+  totalPages: Int!
+}
+
+type PostConnection {
+  edges: [PostEdge!]!
+  pageInfo: PageInfo!
+}
+
+type PostEdge {
+  node: PostType!
+}
+
+input PostInput {
+  content: String!
+  excerpt: String = null
+  slug: String = null
+  status: PostStatus = DRAFT
+  tags: [String!] = null
+  title: String!
+}
+
+enum PostStatus {
+  ARCHIVED
+  DRAFT
+  PUBLISHED
+}
+
+type PostType {
+  author: UserType!
+  authorId: Int!
+  comments(limit: Int = null, offset: Int = null): [Comment!]!
+  content: String!
+  createdAt: DateTime!
+  excerpt: String!
+  id: Int!
+  isLiked: Boolean!
+  likesCount: Int!
+  publishedAt: DateTime
+  slug: String!
+  status: PostStatus!
+  tags: [TagType!]!
+  title: String!
+  totalComments: Int!
+  updatedAt: DateTime!
+}
+
+type ProtectedData {
+  message: String!
+  userId: String!
+}
+
+type Query {
+  followingPosts(limit: Int! = 10, page: Int! = 1): PostConnection!
+  hello(name: String = null): String!
+  me: UserType
+  myPosts(limit: Int! = 10, page: Int! = 1, status: PostStatus = null): PostConnection!
+  onlineUsers: [OnlineUserInfo!]!
+  post(id: ID = null, slug: String = null): PostType
+  posts(limit: Int! = 10, page: Int! = 1, search: String = null): PostConnection!
+  postsByAuthor(authorId: Int = null, authorUsername: String = null, limit: Int! = 10, page: Int! = 1): PostConnection!
+  postsByTag(limit: Int! = 10, page: Int! = 1, tagSlug: String!): PostConnection!
+  postsByTags(limit: Int! = 10, page: Int! = 1, requireAll: Boolean! = false, tagSlugs: [String!]!): PostConnection!
+  protectedData: ProtectedData!
+  search(limit: Int! = 20, term: String!): [SearchResult!]!
+  tags: [TagType!]!
+  user(id: Int = null, username: String = null): UserType
+  users(isActive: Boolean = null, limit: Int = null, page: Int = null): [UserType!]!
+  version: String!
+}
+
+union SearchResult = PostType | UserType
+
+type Subscription {
+  commentAdded(postId: ID!): Comment!
+  commentDeleted(postId: ID!): CommentDeletedPayload!
+  commentUpdated(postId: ID!): Comment!
+  followedUserPosted: PostType!
+  postDeleted: ID!
+  postPublished: PostType!
+  userStatusChanged: UserStatusChange!
+}
+
+type TagType {
+  createdAt: DateTime!
+  id: ID!
+  name: String!
+  slug: String!
+  updatedAt: DateTime!
+}
+
+type UnfollowResponse {
+  message: String!
+  success: Boolean!
+}
+
+input UpdateCommentInput {
+  content: String!
+}
+
+input UpdatePostInput {
+  content: String = null
+  excerpt: String = null
+  slug: String = null
+  status: PostStatus = null
+  tags: [String!] = null
+  title: String = null
+}
+
+input UpdateUserInput {
+  avatarUrl: String = null
+  bio: String = null
+  fullName: String = null
+  username: String = null
+}
+
+enum UserStatus {
+  OFFLINE
+  ONLINE
+}
+
+type UserStatusChange {
+  status: UserStatus!
+  timestamp: DateTime!
+  userId: ID!
+  username: String!
+}
+
+type UserType {
+  avatarUrl: String
+  bio: String
+  createdAt: DateTime!
+  email: String
+  followers: [UserType!]!
+  followersCount: Int!
+  following: [UserType!]!
+  followingCount: Int!
+  fullName: String
+  id: ID!
+  isActive: Boolean!
+  isFollowedByMe: Boolean!
+  isSuperuser: Boolean!
+  updatedAt: DateTime
+  username: String!
+}
