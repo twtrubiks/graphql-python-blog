@@ -28,6 +28,13 @@ const config = {
     // 此檔會被打包進前後端 bundle，於各自環境求值
     url: typeof window !== 'undefined' ? browserEndpoint : serverEndpoint,
 
+    // 預設每次都向伺服器查詢，不讀快取。
+    // 這個專案的頁面是「fetch 之後把結果放進自己的 $state」，沒有訂閱 Houdini 的 store，
+    // 所以快取更新了畫面也不會跟著變；預設的 CacheOrNetwork 反而讓頁面讀到舊資料：
+    // 刪除文章後回到列表還看得到它、自己剛留的言離開再回來就不見。
+    // 快取仍然保留，mutation 與訂閱回傳的資料會寫進去。
+    defaultCachePolicy: 'NetworkOnly',
+
     // v2 新格式：將 schema 相關配置集中到 watchSchema
     watchSchema: {
         // 拉取 schema（npm run codegen:pull）時連的後端

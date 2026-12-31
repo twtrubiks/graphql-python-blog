@@ -34,8 +34,7 @@
 					page,
 					limit,
 					status: 'DRAFT'
-				},
-				policy: 'CacheAndNetwork'
+				}
 			});
 			postsData = result.data?.myPosts;
 			currentPage = page;
