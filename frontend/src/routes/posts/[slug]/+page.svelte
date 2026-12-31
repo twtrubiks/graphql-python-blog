@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { GetPostStore, AddCommentStore, LikePostStore, UnlikePostStore, CommentAddedStore, CommentUpdatedStore, CommentDeletedStore, DeleteCommentStore, DeletePostStore, FollowUserStore, UnfollowUserStore, UpdateCommentStore } from '$houdini';
+	import { GetPostStore, GetPostCommentsStore, AddCommentStore, LikePostStore, UnlikePostStore, CommentAddedStore, CommentUpdatedStore, CommentDeletedStore, DeleteCommentStore, DeletePostStore, FollowUserStore, UnfollowUserStore, UpdateCommentStore } from '$houdini';
 	import { page } from '$app/state';
 	import { auth } from '$lib/stores/auth.svelte';
 	import { notifications } from '$lib/stores/notifications.svelte';
@@ -11,6 +11,7 @@
 
 	const postStore = new GetPostStore();
 	const addCommentStore = new AddCommentStore();
+	const postCommentsStore = new GetPostCommentsStore();
 	const likePostStore = new LikePostStore();
 	const unlikePostStore = new UnlikePostStore();
 	const commentAddedStore = new CommentAddedStore();
@@ -364,6 +365,41 @@
 		}
 		if (!payload?.success) {
 			notifications.error(payload?.message || fallbackMessage);
+		}
+	}
+
+	// GetPost 一次只載入最舊的 50 則留言（後端每頁上限也是 50）。
+	// 超過時要能繼續載入，否則新的留言（包含自己剛發的）重新整理後就看不到
+	const COMMENTS_PAGE_SIZE = 50;
+	let isLoadingMoreComments = $state(false);
+
+	// 畫面上還沒被刪除的留言數；後端的留言列表與 totalComments 都不含已刪除的留言
+	let visibleCommentCount = $derived(
+		(post?.comments ?? []).filter((c: any) => !c.isDeleted).length
+	);
+	let hasMoreComments = $derived(!!post && visibleCommentCount < post.totalComments);
+
+	async function loadMoreComments() {
+		if (!post || isLoadingMoreComments) return;
+		isLoadingMoreComments = true;
+		try {
+			const result = await postCommentsStore.fetch({
+				variables: { id: String(post.id), limit: COMMENTS_PAGE_SIZE, offset: visibleCommentCount }
+			});
+			const page = result.data?.post;
+			if (!page) return;
+			// 載入期間可能有留言經由訂閱加進來，用 id 去掉重複的
+			const loadedIds = new Set(post.comments.map((c: any) => c.id));
+			post = {
+				...post,
+				comments: [...post.comments, ...page.comments.filter((c: any) => !loadedIds.has(c.id))],
+				totalComments: page.totalComments
+			};
+		} catch (err) {
+			console.error('Failed to load more comments:', err);
+			notifications.error('載入留言失敗，請稍後再試');
+		} finally {
+			isLoadingMoreComments = false;
 		}
 	}
 
@@ -950,6 +986,15 @@
 							{/if}
 						{/each}
 					</div>
+					{#if hasMoreComments}
+						<div class="text-center mt-6">
+							<button class="btn btn-secondary" onclick={loadMoreComments} disabled={isLoadingMoreComments}>
+								{isLoadingMoreComments
+									? '載入中...'
+									: `載入更多留言（還有 ${post.totalComments - visibleCommentCount} 則）`}
+							</button>
+						</div>
+					{/if}
 				{:else}
 					<p class="text-center text-gray-500 py-8">還沒有留言，來當第一個留言的人吧！</p>
 				{/if}
