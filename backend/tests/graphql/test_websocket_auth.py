@@ -82,3 +82,27 @@ def test_subscription_without_token_is_rejected():
         "type": "next",
         "payload": {"data": None, "errors": [{"message": "Authentication required"}]},
     }
+
+
+class TestWebSocketOrigin:
+    """
+    瀏覽器連 WebSocket 時會帶 Origin header。前端（localhost:5173）和後端（localhost:8000）不同來源，
+    strawberry 預設會拒絕；沒有帶 Origin 的測試客戶端測不到這件事，所以這裡明確帶上。
+    """
+
+    def test_frontend_origin_can_connect(self):
+        with TestClient(app).websocket_connect(
+            "/graphql", subprotocols=["graphql-transport-ws"], headers={"Origin": "http://localhost:5173"}
+        ) as ws:
+            ws.send_json({"type": "connection_init", "payload": {}})
+            assert ws.receive_json()["type"] == "connection_ack"
+
+    def test_unknown_origin_is_rejected(self):
+        """別的網站的頁面不能用使用者的瀏覽器連進來"""
+        from starlette.websockets import WebSocketDisconnect
+
+        with pytest.raises(WebSocketDisconnect):
+            with TestClient(app).websocket_connect(
+                "/graphql", subprotocols=["graphql-transport-ws"], headers={"Origin": "https://evil.example"}
+            ):
+                pass

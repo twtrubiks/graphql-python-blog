@@ -178,6 +178,10 @@ graphql_app = GraphQLRouter(
     path="/graphql",
     graphql_ide="graphiql" if settings.DEBUG else None,
     context_getter=get_context,
+    # strawberry 預設拒絕跨來源的 WebSocket 握手（瀏覽器的 WebSocket 不受 CORS 限制，
+    # 任何網站的頁面都能連進來）。前端和後端不同來源（localhost:5173 → localhost:8000），
+    # 要明確列出允許的來源，否則瀏覽器裡的訂閱全部被 403 擋掉。和 HTTP 的 CORS 用同一份清單。
+    allowed_origins=settings.CORS_ORIGINS,
     subscription_protocols=[
         GRAPHQL_TRANSPORT_WS_PROTOCOL,
         GRAPHQL_WS_PROTOCOL,

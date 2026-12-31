@@ -1,7 +1,6 @@
 import os
 import sys
-import asyncio
-from typing import AsyncGenerator, Generator
+from typing import AsyncGenerator
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
@@ -27,13 +26,6 @@ DB_USER = settings.DB_USER
 DB_PASSWORD = settings.DB_PASSWORD
 TEST_DB_NAME = settings.TEST_DB_NAME
 TEST_DATABASE_URL = f"postgresql+asyncpg://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{TEST_DB_NAME}"
-
-@pytest.fixture(scope="session")
-def event_loop() -> Generator:
-    """Create an instance of the default event loop for the test session."""
-    loop = asyncio.get_event_loop_policy().new_event_loop()
-    yield loop
-    loop.close()
 
 @pytest_asyncio.fixture(scope="session", autouse=True)
 async def setup_test_database():
