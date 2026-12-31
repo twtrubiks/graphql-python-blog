@@ -67,7 +67,7 @@
 
 			if (result.data?.createPost) {
 				// Clear draft from localStorage after successful post creation
-				localStorage.removeItem('post_draft');
+				localStorage.removeItem(draftKey());
 				await goto(`/posts/${result.data.createPost.slug || result.data.createPost.id}`);
 			}
 		} catch (err) {
@@ -78,11 +78,16 @@
 		}
 	}
 
+	// 暫存草稿的 key 帶上使用者 id：同一個瀏覽器換人登入時，不會載入上一個人寫到一半的文章
+	function draftKey(): string {
+		return `post_draft:${auth.user?.id ?? 'anonymous'}`;
+	}
+
 	function handleAutoSave() {
 		// 這裡可以實作自動儲存到 localStorage
 		if (title || content) {
 			const draft = { title, content, excerpt, tags: selectedTags };
-			localStorage.setItem('post_draft', JSON.stringify(draft));
+			localStorage.setItem(draftKey(), JSON.stringify(draft));
 		}
 	}
 
@@ -92,7 +97,7 @@
 	// 載入草稿
 	$effect(() => {
 		if (!draftLoaded) {
-			const draft = localStorage.getItem('post_draft');
+			const draft = localStorage.getItem(draftKey());
 			if (draft) {
 				try {
 					const parsed = JSON.parse(draft);
@@ -118,7 +123,7 @@
 	});
 
 	function clearDraft() {
-		localStorage.removeItem('post_draft');
+		localStorage.removeItem(draftKey());
 		title = '';
 		content = '';
 		excerpt = '';

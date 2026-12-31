@@ -14,12 +14,11 @@
  * 4. 錯誤處理和重試邏輯
  */
 
-import { HoudiniClient, subscription } from '$houdini'
+import { HoudiniClient, subscription, cache } from '$houdini'
 import { browser } from '$app/environment'
 import { createClient } from 'graphql-ws'
 import { auth } from '$lib/stores/auth.svelte'
 import { notifications } from '$lib/stores/notifications.svelte'
-import { goto } from '$app/navigation'
 
 // 取得有效 token 的函數
 function getToken(): string | null {
@@ -71,6 +70,24 @@ if (browser) {
     })
 }
 
+// 登入者改變時（登入、登出）：
+// - 清掉 Houdini 快取：否則下一個登入的人會看到上一個人的草稿清單，
+//   匿名時看過的文章登入後 isLiked、isFollowedByMe 仍是 false
+// - 重連 WebSocket：身分在連線建立時（connectionParams）就決定了。
+//   匿名時建立的連線在登入後仍是匿名，需要登入的訂閱會被拒絕；A 登出後 B 登入則會沿用 A 的身分。
+//   terminate() 會立刻斷線，graphql-ws 接著用新的 token 重連並恢復進行中的訂閱
+if (browser) {
+    auth.onIdentityChange(() => {
+        cache.reset()
+        wsClient?.terminate()
+    })
+}
+
+// 後端對「需要登入」的回應（app/graphql/permissions.py、app/core/auth.py 與各 mutation）
+function isAuthenticationError(message: string | undefined): boolean {
+    return !!message && (message === 'Authentication required' || message.startsWith('需要登入'))
+}
+
 // v2 簡化的客戶端配置
 // 注意：v2 正式版起 endpoint 不再傳給 HoudiniClient，改由 houdini.config.js 的 url 提供
 export default new HoudiniClient({
@@ -96,20 +113,16 @@ export default new HoudiniClient({
             const requestError = new Error(errors[0]?.message || 'GraphQL request failed');
             if (!browser) return requestError;
 
-            // 檢查是否為認證錯誤
-            const hasAuthError = errors.some((error: any) =>
-                error.message?.includes('Unauthorized') ||
-                error.message?.includes('Token expired') ||
-                error.message?.includes('Invalid token') ||
-                error.extensions?.code === 'UNAUTHENTICATED'
-            );
+            // 前端認為已登入、後端卻說需要登入：token 已失效（過期、帳號被停用或刪除）。
+            // 不處理的話畫面會一直停在「已登入」，每個操作都失敗。
+            // 未登入時收到同樣的錯誤是正常情況（例如訪客按讚），交給頁面自己顯示
+            const hasAuthError = auth.isAuthenticated &&
+                errors.some((error: any) => isAuthenticationError(error.message));
 
             if (hasAuthError) {
                 console.log('[Client] Authentication error detected, logging out');
-                // 登出並重定向
-                auth.logout();
-                notifications.error('登入已過期，請重新登入');
-                goto('/login');
+                notifications.error('登入已失效，請重新登入');
+                auth.logout('/login');
             }
 
             return requestError;

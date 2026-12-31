@@ -61,6 +61,21 @@ function createAuthStore() {
 	let user = $state<User | null>(null);
 	let token = $state<string | null>(null);
 	let isLoading = $state(false);
+	// 使用者主動登出的過程中為 true，讓受保護頁面的 authGuard 不要再跳「請先登入」並搶著導頁
+	let isLoggingOut = false;
+
+	// 登入者改變（登入、登出）時要通知的對象，見 onIdentityChange
+	const identityListeners = new Set<() => void>();
+
+	function notifyIdentityChange() {
+		for (const listener of identityListeners) {
+			try {
+				listener();
+			} catch (error) {
+				console.error('[Auth] Identity change listener failed:', error);
+			}
+		}
+	}
 
 	/**
 	 * $derived: 計算衍生狀態
@@ -117,6 +132,20 @@ function createAuthStore() {
 		get token() { return token; },
 		get isAuthenticated() { return isAuthenticated; },
 		get isLoading() { return isLoading; },
+		get isLoggingOut() { return isLoggingOut; },
+
+		/**
+		 * 登入者改變時呼叫 listener（登入、登出都會）。
+		 *
+		 * 有些東西是跟著「誰在用」走的，換人就必須丟掉：
+		 * - Houdini 快取：裡面有上一個人的草稿、isLiked 等資料
+		 * - WebSocket 連線：身分在連線建立時就決定了，不重連的話訂閱會沿用舊身分
+		 * 由 client.ts 註冊，這裡不直接 import client 以避免循環相依。
+		 */
+		onIdentityChange(listener: () => void): () => void {
+			identityListeners.add(listener);
+			return () => identityListeners.delete(listener);
+		},
 
 		// 取得有效的 token（自動檢查過期）
 		get validToken(): string | null {
@@ -146,15 +175,26 @@ function createAuthStore() {
 				localStorage.setItem('token', authToken);
 				localStorage.setItem('user', JSON.stringify(userData));
 			}
+			notifyIdentityChange();
 		},
 
-		async logout() {
+		/**
+		 * 登出並導向 redirectTo（預設首頁）。
+		 * 導頁只由這裡負責，呼叫端不要再自己 goto，否則兩個導頁會互搶。
+		 */
+		async logout(redirectTo: string = '/') {
+			isLoggingOut = true;
 			user = null;
 			token = null;
-			if (browser) {
-				localStorage.removeItem('token');
-				localStorage.removeItem('user');
-				await goto('/');
+			try {
+				if (browser) {
+					localStorage.removeItem('token');
+					localStorage.removeItem('user');
+					notifyIdentityChange();
+					await goto(redirectTo);
+				}
+			} finally {
+				isLoggingOut = false;
 			}
 		},
 

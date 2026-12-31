@@ -95,6 +95,9 @@ export function createSubscriptionManager<TData>(config: SubscriptionConfig<TDat
 			// 沒有 error 單數欄位，必須用 length 判斷
 			if (value.errors?.length && value.errors !== lastHandledErrors) {
 				lastHandledErrors = value.errors;
+				// 後端拒絕訂閱（例如未登入）也是一筆帶 errors 的結果，不會讓 listen() 失敗；
+				// 這裡要把狀態改掉，否則畫面一直顯示「已連線」
+				config.onStatusChange?.('error');
 				config.onError?.(value.errors);
 			}
 		});

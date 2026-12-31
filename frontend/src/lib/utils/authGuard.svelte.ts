@@ -8,7 +8,8 @@ export function useAuthGuard(message: string = '請先登入') {
 	let hasRedirected = $state(false);
 
 	$effect(() => {
-		if (!auth.isAuthenticated && !hasRedirected) {
+		// 使用者自己按登出時由 auth.logout() 負責導頁，這裡不要再跳警告、改導到登入頁
+		if (!auth.isAuthenticated && !hasRedirected && !auth.isLoggingOut) {
 			hasRedirected = true;
 			notifications.warning(message);
 			goto('/login');

@@ -145,21 +145,27 @@
 		// 這樣避免了 $effect/onMount 競爭條件
 
 		// 設定定期檢查 token 過期
+		let hasWarnedExpiringSoon = false;
 		tokenCheckInterval = setInterval(() => {
-			if (auth.isAuthenticated) {
-				// 檢查 token 是否即將過期（1天內）
-				if (auth.isTokenExpiringSoon()) {
-					notifications.warning('您的登入將在 24 小時內過期，建議重新登入以保持登入狀態', {
-						duration: 10000
-					});
-				}
+			if (!auth.isAuthenticated) {
+				hasWarnedExpiringSoon = false;
+				return;
+			}
 
-				// 檢查 token 是否已過期（這會自動觸發登出）
-				const validToken = auth.validToken;
-				if (!validToken && auth.isAuthenticated) {
-					console.log('[Layout] Token expired during session');
-					notifications.error('登入已過期，請重新登入');
-				}
+			// 檢查 token 是否已過期。讀取 validToken 發現過期時會直接登出，
+			// 所以「原本是登入狀態」要在讀取之前判斷（上面已經確認過）
+			if (!auth.validToken) {
+				console.log('[Layout] Token expired during session');
+				notifications.error('登入已過期，請重新登入');
+				return;
+			}
+
+			// token 即將過期（1 天內）只提醒一次，不要每小時都跳
+			if (auth.isTokenExpiringSoon() && !hasWarnedExpiringSoon) {
+				hasWarnedExpiringSoon = true;
+				notifications.warning('您的登入將在 24 小時內過期，建議重新登入以保持登入狀態', {
+					duration: 10000
+				});
 			}
 		}, 3600000); // 每小時檢查一次（適合 7 天的 token 週期）
 	});
