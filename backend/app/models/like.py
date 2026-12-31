@@ -9,7 +9,8 @@ class Like(Base):
     
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    post_id = Column(Integer, ForeignKey("posts.id", ondelete="CASCADE"), nullable=False)
+    # unique(user_id, post_id) 的索引以 user_id 開頭，幫不上「某篇文章的按讚數」，要另外建
+    post_id = Column(Integer, ForeignKey("posts.id", ondelete="CASCADE"), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     
     # 唯一約束：每個用戶對每篇文章只能按讚一次

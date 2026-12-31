@@ -28,7 +28,8 @@ class Post(Base):
         default=PostStatus.DRAFT,
         nullable=False
     )
-    author_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    # PostgreSQL 不會自動替外鍵建索引；「某作者的文章」是常用查詢
+    author_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
 
     # Timestamps
     created_at = Column(DateTime(timezone=True), server_default=func.now())
