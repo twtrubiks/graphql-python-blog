@@ -7,7 +7,7 @@
 - **Python 3.13** - 最新版 Python
 - **FastAPI** - 高效能的現代化 Web 框架
 - **Strawberry** - Python GraphQL 函式庫
-- **SQLAlchemy 2.0** - ORM 與資料庫操作
+- **SQLAlchemy 2.1** - ORM 與資料庫操作
 - **PostgreSQL 18** - 主要資料庫
 - **Alembic** - 資料庫遷移管理
 - **JWT** - 身份驗證機制
@@ -32,11 +32,11 @@ backend/
 
 | 項目 | 數量 | 測試覆蓋率 |
 |------|------|-----------|
-| Queries | 10+ | 76% |
-| Mutations | 15 | 76% |
-| Subscriptions | 5 | 100% |
-| DataLoaders | 8 | 88% |
-| 總測試數 | 284 | 全部通過 |
+| Queries | 10+ | 97% 以上 |
+| Mutations | 15 | 94% 以上 |
+| Subscriptions | 7 | 100% |
+| DataLoaders | 12 | 100% |
+| 總測試數 | 574 | 全部通過（整體覆蓋率 99%） |
 
 ## 快速開始
 
@@ -44,7 +44,7 @@ backend/
 
 - Python 3.13+
 - PostgreSQL 18
-- Docker (可選，用於資料庫)
+- Docker (可選；可只跑資料庫，或用 `docker compose --profile full up` 一次啟動資料庫、migration、後端與前端，見 [docs/docker-guide.md](../docs/docker-guide.md))
 
 ## GraphQL API
 
@@ -96,6 +96,8 @@ http://localhost:8000/graphql
 
 #### 訂閱 (Subscriptions)
 - `commentAdded` - 新評論即時通知
+- `commentUpdated` - 評論修改通知
+- `commentDeleted` - 評論刪除通知
 - `postPublished` - 文章發布通知
 - `followedUserPosted` - 追蹤用戶發文通知
 - `postDeleted` - 文章刪除通知

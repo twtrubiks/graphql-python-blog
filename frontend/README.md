@@ -9,7 +9,7 @@
 - **TypeScript 6** - 類型安全
 - **Tailwind CSS 4** - 實用優先的 CSS 框架（CSS-first 設定）
 - **Vite 8** - 快速的建置工具
-- **Houdini v2.0.5** - GraphQL 客戶端（完整支援 Svelte 5）
+- **Houdini v2.0.13** - GraphQL 客戶端（完整支援 Svelte 5）
 
 ## 快速開始
 
@@ -28,6 +28,24 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```bash
 npm run codegen
 ```
+
+`schema.graphql` 已納入版控，這一步不需要後端在執行。後端的 schema 有變動時，用
+`cd ../backend && python3 ../scripts/export-schema.py` 重新匯出。
+
+### 環境變數
+
+設定在 `.env`：
+
+| 變數 | 用途 | 預設 |
+|------|------|------|
+| `VITE_GRAPHQL_ENDPOINT` | 瀏覽器連後端的網址 | `http://localhost:8000/graphql` |
+| `VITE_WS_ENDPOINT` | 訂閱（WebSocket）的網址，不設定時由上面的網址推得 | `ws://localhost:8000/graphql` |
+| `SSR_GRAPHQL_ENDPOINT` | 前端伺服器（SSR、`codegen:pull`）連後端的網址 | `http://127.0.0.1:8000/graphql` |
+
+- `VITE_` 開頭的變數由 Vite 在啟動／打包時寫進前端程式，改完要重啟 dev server。
+- `SSR_GRAPHQL_ENDPOINT` 是執行時的環境變數，不寫在 `.env`。瀏覽器和前端伺服器連後端的網址可能不同，
+  例如 Docker 裡瀏覽器用 `localhost:8000`、前端容器用 `backend:8000`。
+- `PUBLIC_` 開頭的變數（`PUBLIC_APP_NAME` 等）由 SvelteKit 的 `$env/static/public` 提供。
 
 ### 4. 啟動開發伺服器
 ```bash
@@ -375,7 +393,7 @@ npm run codegen:watch
 - `npm run lint` - ESLint 檢查
 - `npm run format` - Prettier 格式化
 - `npm run codegen` - 生成 GraphQL 型別
-- `npm run codegen:pull` - 從後端拉取 schema
+- `npm run codegen:pull` - 從執行中的後端拉取 schema（一般用 `scripts/export-schema.py` 匯出即可）
 - `npm run codegen:watch` - 監聽 GraphQL 檔案變更
 
 ## 疑難排解
@@ -414,9 +432,13 @@ npm run codegen
 ```
 
 ### Process is not defined 錯誤
-這通常發生在 `houdini.config.js` 中使用 `process.env`。解決方法：
-- 在 `houdini.config.js` 中使用硬編碼的 URL
-- 使用 `import.meta.env` 在客戶端代碼中
+`houdini.config.js` 會被打包進瀏覽器的程式，而瀏覽器沒有 `process`。
+要讀 `process.env` 時先確認它存在（`typeof process !== 'undefined'`），
+瀏覽器要用的設定則改用 `import.meta.env.VITE_*`。
+
+### 訂閱連不上（WebSocket 握手 403）
+後端只接受 `CORS_ORIGINS` 清單裡的來源連 WebSocket。前端不是跑在 `http://localhost:5173` 時，
+要把實際的網址加進後端的 `CORS_ORIGINS`。
 
 ## 注意事項
 
@@ -425,7 +447,10 @@ npm run codegen
 - Tailwind CSS 已配置自定義主題色彩
 - 路徑別名已設定（$lib, $components, $stores, $utils）
 - 環境變數使用 `VITE_` 前綴以在客戶端使用
-- Houdini 會自動管理快取，可在 `houdini.config.js` 中自訂策略
+- 預設快取策略是 `NetworkOnly`（`houdini.config.js` 的 `defaultCachePolicy`）：
+  頁面是 fetch 後把結果放進自己的 `$state`，沒有訂閱 Houdini store，讀快取反而會拿到過期的資料
+- 登入、登出時會清空 Houdini 快取並重連 WebSocket（`client.ts` 的 `auth.onIdentityChange`）：
+  快取裡有上一個人的資料，WebSocket 的身分則是在連線時就決定了
 
 ## 相關文檔
 

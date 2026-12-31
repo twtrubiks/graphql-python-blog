@@ -95,8 +95,9 @@ class CommentDeletedEvent(PostScopedEvent[CommentDeletedPayload]): ...  # commen
 @strawberry.type
 class CommentSubscription:
     @strawberry.subscription
-    async def comment_added(self, post_id: strawberry.ID) -> AsyncGenerator[Comment, None]:
-        post_id_str = str(post_id)
+    async def comment_added(self, info: strawberry.Info, post_id: strawberry.ID) -> AsyncGenerator[Comment, None]:
+        # 確認訂閱者看得到這篇文章（草稿只有作者能訂閱），並取得正規化後的頻道名稱
+        post_id_str = await _visible_post_channel(info, post_id)
         queue = CommentEvent.subscribe(post_id_str)
         try:
             while True:
@@ -106,13 +107,20 @@ class CommentSubscription:
             CommentEvent.unsubscribe(post_id_str, queue)
 ```
 
+訂閱開始前的檢查（`_visible_post_channel`、需登入的訂閱用的 `authenticate_subscriber`）
+都用獨立的 session 查完就歸還連線，原因見下方「WebSocket 與資料庫連線」。
+
 ### 3. 在 Mutation 中觸發
 
 ```python
-# backend/app/graphql/mutations/comment.py:45
+# backend/app/graphql/mutations/comment.py
 
-# 發送即時通知給訂閱者
-await CommentEvent.publish(str(post_id), comment_type)
+# 發送即時通知給訂閱者。訂閱者可能是任何人，事件裡的 post 只在文章公開時附上；
+# 頻道用資料庫裡的 post_id，而不是客戶端傳來的字串（" 7"、"07" 都是文章 7）
+await CommentEvent.publish(
+    str(comment.post_id),
+    CommentType.from_model(comment, post=_post_visible_to(comment.post, None)),
+)
 ```
 
 ---
@@ -503,6 +511,95 @@ onDestroy(() => manager.cleanup());
 - 支援認證檢查（`requiresAuth`）
 
 ---
+
+## WebSocket 與資料庫連線
+
+HTTP 請求是「一個請求一個 session」，請求結束就把連線還給連線池。
+WebSocket 不一樣：strawberry 的 context 在**連線建立時只產生一次**，之後這條連線上的每個查詢、
+每個訂閱事件都共用它。如果 session 也跟著 context 活到斷線，會有三個問題：
+
+| 問題 | 現象 |
+|------|------|
+| 占住連線池 | session 第一次查詢後就握著資料庫連線（`idle in transaction`）直到斷線。連線池只有 30 條（`pool_size=10` + `max_overflow=20`），30 個開著分頁的訪客就讓所有 HTTP 請求等到逾時 |
+| 資料過期 | DataLoader 會快取結果，同一條連線收到的第二個事件拿到的是第一個事件時的資料（例如 `commentAdded` 的 `post.totalComments` 永遠不變） |
+| 同時查詢失敗 | 事件裡同一層有多個要查資料庫的欄位時會同時送出查詢，session 還沒有連線就被 SQLAlchemy 拒絕，整個事件變成 `data: null` |
+
+### 做法
+
+```
+app/graphql/stream_scope.py
+├── StreamScope                         一個 WebSocket 操作目前使用的 session 與 DataLoader
+└── ReleaseDatabaseAfterStreamResult    schema extension，每送出一筆結果就釋放
+```
+
+- WebSocket 上的每個操作（operation）有自己的 `StreamScope`，存在 `ContextVar` 裡。
+  每個操作由各自的 asyncio task 執行，同一條連線上同時進行的訂閱不會拿到彼此的 session。
+- session 與 DataLoader 在需要時才建立；`on_stream_result` 這個 hook 在**每一筆結果送出後**
+  關閉 session（連線回到連線池）並丟掉 DataLoader，下一個事件重新建立。
+- `GraphQLContext.db_session` 與 `.dataloaders` 會自動判斷：WebSocket 回傳目前 scope 的，HTTP 回傳請求的。
+  resolver 不需要知道自己跑在哪一種連線上。
+- `ConcurrentSafeAsyncSession`（`app/core/database.py`）在查詢前先排隊取得連線，解決同時查詢的問題。
+
+### 訂閱開始時要查資料庫怎麼辦
+
+訂閱的 resolver 是 async generator，第一個 `yield` 之前的程式在訂閱開始時執行，
+之後就停在 `await queue.get()` 等事件，可能等上好幾個小時。
+這段期間用 context 的 session 查資料庫，連線會一直握到**第一個事件送出**為止。
+
+所以訂閱開始時的查詢要用獨立的 session，查完立刻歸還：
+
+```python
+# backend/app/core/auth.py
+async def authenticate_subscriber(info: Info) -> User:
+    user_id = info.context.user_id
+    if user_id is None:
+        raise Exception("Authentication required")
+
+    async with info.context.session_factory() as db:   # 離開 with 就歸還連線
+        user = await db.get(User, user_id)
+
+    if user is None or not user.is_active:
+        raise Exception("Authentication required")
+    return user
+```
+
+對應的測試在 `backend/tests/graphql/test_websocket_database.py`：走真正的 WebSocket 連線，
+直接數 PostgreSQL 上的連線數。
+
+## 允許連線的來源（Origin）
+
+瀏覽器的 WebSocket **不受 CORS 限制**，任何網站的頁面都能對你的後端開 WebSocket。
+strawberry 因此預設拒絕跨來源的握手（回應 403），要明確列出允許的來源：
+
+```python
+# backend/app/main.py
+graphql_app = GraphQLRouter(
+    schema,
+    ...
+    allowed_origins=settings.CORS_ORIGINS,   # 和 HTTP 的 CORS 用同一份清單
+)
+```
+
+前端（`localhost:5173`）和後端（`localhost:8000`）port 不同就算不同來源。
+沒有設定的話，瀏覽器裡所有訂閱都連不上；而不帶 `Origin` header 的客戶端（測試、腳本）不受影響，
+所以這種問題只有實際開瀏覽器才看得到。`test_websocket_auth.py` 的 `TestWebSocketOrigin` 特地帶上 `Origin` 來測。
+
+## 身分是在連線時決定的
+
+token 放在 `connectionParams`，只在 WebSocket **建立連線時**送出一次。之後才登入或登出，
+已經建立的連線不會知道：
+
+- 匿名開站後登入：`followedUserPosted`、`userStatusChanged` 沿用匿名連線，被後端拒絕
+- A 登出後 B 登入：連線仍是 A 的身分
+
+前端在登入者改變時重連（`frontend/src/client.ts`）：
+
+```typescript
+auth.onIdentityChange(() => {
+    cache.reset()           // 快取裡有上一個人的資料
+    wsClient?.terminate()   // 立刻斷線；graphql-ws 會用新的 token 重連並恢復進行中的訂閱
+})
+```
 
 ## ⚠️ 限制與擴展方案
 

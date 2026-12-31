@@ -1,12 +1,12 @@
 # GraphQL Blog Platform
 
 [![Python](https://img.shields.io/badge/Python-3.13+-blue.svg)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.139-green.svg)](https://fastapi.tiangolo.com/)
-[![Strawberry GraphQL](https://img.shields.io/badge/Strawberry_GraphQL-0.320-red.svg)](https://strawberry.rocks/)
-[![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.0-orange.svg)](https://www.sqlalchemy.org/)
-[![SvelteKit](https://img.shields.io/badge/SvelteKit-2.69-orange.svg)](https://svelte.dev/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.170-green.svg)](https://fastapi.tiangolo.com/)
+[![Strawberry GraphQL](https://img.shields.io/badge/Strawberry_GraphQL-0.350-red.svg)](https://strawberry.rocks/)
+[![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.1-orange.svg)](https://www.sqlalchemy.org/)
+[![SvelteKit](https://img.shields.io/badge/SvelteKit-2.70-orange.svg)](https://svelte.dev/)
 [![Svelte](https://img.shields.io/badge/Svelte-5-red.svg)](https://svelte.dev/)
-[![Houdini](https://img.shields.io/badge/Houdini-2.0.5-purple.svg)](https://houdinigraphql.com/)
+[![Houdini](https://img.shields.io/badge/Houdini-2.0.13-purple.svg)](https://houdinigraphql.com/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-blue.svg)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-blue.svg)](https://tailwindcss.com/)
 [![Vite](https://img.shields.io/badge/Vite-8-purple.svg)](https://vite.dev/)
@@ -35,14 +35,14 @@
 - **Strawberry** - Python GraphQL 函式庫
   - 選擇理由：原生 Type Hints 支援、與 FastAPI 完美整合、簡潔的裝飾器語法
   - 相比 Graphene 更現代化、更 Pythonic、開發效率更高
-- **SQLAlchemy 2.0** - ORM 與資料庫操作
+- **SQLAlchemy 2.1** - ORM 與資料庫操作
 - **PostgreSQL 18** - 主要資料庫
 - **pgvector** - 向量搜尋擴充套件（進階功能）(尚未實做)
 
 ### 前端
-- **SvelteKit 2.69+** - 全端框架
+- **SvelteKit 2.70+** - 全端框架
 - **Svelte 5** - 使用最新的 Runes 系統
-- **Houdini v2.0.5** - GraphQL 客戶端（完整支援 Svelte 5）
+- **Houdini v2.0.13** - GraphQL 客戶端（完整支援 Svelte 5）
 - **Tailwind CSS 4** - 樣式框架（CSS-first 設定）
 - **Vite 8** - 建置工具
 
@@ -66,6 +66,7 @@
 | [TDD 完整指南](./docs/tdd-guide.md) | 測試驅動開發實踐方法 | 學習 TDD 方法論 |
 | [變異測試](./docs/mutation-testing.md) | 變異測試觀念與工具使用 | 檢驗測試的斷言強度 |
 | [Alembic 指南](./docs/alembic-guide.md) | 資料庫遷移管理 | 管理資料庫版本 |
+| [Docker 開發環境](./docs/docker-guide.md) | 一個指令啟動全部服務 | 快速把專案跑起來 |
 
 ### GraphQL 專題
 | 文件 | 說明 | 用途 |
@@ -100,7 +101,18 @@
 > **注意**：本專案為教學練習用途，`.env` 配置檔已包含在版本控制中，可直接使用。
 > 如果要用於生產環境，請務必修改敏感資訊並將 `.env` 加入 `.gitignore`。
 
-### 啟動
+### 用 Docker 一次啟動（最快）
+
+```bash
+docker compose --profile full up
+```
+
+會依序啟動資料庫、執行 migration、啟動後端與前端，完成後開啟 [http://localhost:5173](http://localhost:5173)。
+詳細說明見 [Docker 開發環境](./docs/docker-guide.md)。
+
+要下中斷點、看 SQL log 的話，建議照下面的方式在本機啟動（兩種方式共用同一個資料庫，但不要同時啟動）。
+
+### 在本機啟動
 
 db `blog_db`
 
@@ -120,10 +132,9 @@ source venv/bin/activate
 pip install -r requirements.txt
 pip install -r requirements-test.txt # 如果要跑測試
 
-# migrate
+# migrate（資料表由 alembic 建立，第一次啟動後端前一定要先執行）
 alembic upgrade head
 
-# 在 debug 中會自動 init_db()
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 # 也可以使用 FastAPI CLI
@@ -143,13 +154,31 @@ cd frontend
 
 npm install
 
-# 確保後端已經運行, 目的是要產生 schema.graphql
-npm run codegen:pull
-
 npm run dev
 ```
 
 前端入口 [http://localhost:5173](http://localhost:5173)
+
+`frontend/schema.graphql` 已納入版控，前端不必等後端啟動就能產生型別與 build。
+後端的 GraphQL schema 有變動時（新增欄位、參數、型別）要重新匯出：
+
+```bash
+cd backend
+python3 ../scripts/export-schema.py
+```
+
+沒有匯出的話 `tests/test_schema_export.py` 會失敗。
+
+連線設定在 `frontend/.env`：
+
+| 變數 | 用途 | 預設 |
+|------|------|------|
+| `VITE_GRAPHQL_ENDPOINT` | 瀏覽器連後端的網址 | `http://localhost:8000/graphql` |
+| `VITE_WS_ENDPOINT` | 訂閱（WebSocket）的網址，不設定時由上面的網址推得 | `ws://localhost:8000/graphql` |
+| `SSR_GRAPHQL_ENDPOINT` | 前端伺服器（SSR）連後端的網址，執行時的環境變數 | `http://127.0.0.1:8000/graphql` |
+
+前端跑在別的網址（不是 `localhost:5173`）時，要把它加進後端的 `CORS_ORIGINS`：
+這份清單同時用於 HTTP 的 CORS 與 WebSocket 的來源檢查，不在清單裡的來源連不上訂閱。
 
 ### 生成資料
 
@@ -174,33 +203,21 @@ cd backend
 # 執行所有測試（資料庫會自動創建）
 pytest
 
-=========== 284 passed in 116.89s (0:01:56) =======================
+=========== 574 passed in 254.29s (0:04:14) =======================
 
 # 只執行 GraphQL 測試
 pytest tests/graphql/
 
 # 執行特定測試檔案
-pytest tests/graphql/queries/test_post_queries.py
+pytest tests/graphql/test_post_queries.py
 
 # 顯示覆蓋率
 pytest --cov=app --cov-report=html
-
-# 執行快速測試（跳過慢速測試）
-pytest -m "not slow"
 ```
 
 ### 測試資料庫說明
 
 測試資料庫 `test_blog` 會在執行 pytest 時自動創建和清理，無需手動設置。
-
-### 測試標記
-
-```python
-@pytest.mark.slow  # 慢速測試（如整合測試）
-@pytest.mark.unit  # 單元測試
-@pytest.mark.integration  # 整合測試
-@pytest.mark.graphql  # GraphQL API 測試
-```
 
 ## 📁 專案結構
 
@@ -235,7 +252,10 @@ GraphQL/
 │   │   ├── lib/           # 共用元件
 │   │   └── $houdini/      # GraphQL 生成檔案
 │   └── package.json
-├── docker-compose.yml
+├── scripts/
+│   ├── seed-data.py       # 產生測試資料
+│   └── export-schema.py   # 匯出 GraphQL schema 給前端
+├── docker-compose.yml     # 資料庫；加上 --profile full 啟動全部服務
 └── docs/                  # 專案文件
     ├── prd.md
     ├── architecture.md
@@ -265,7 +285,7 @@ GraphQL/
 - ✅ 標籤和搜尋系統
 - ✅ DataLoader 優化（解決 N+1）
 - ✅ WebSocket 即時通訊
-- ✅ 完整的測試覆蓋 (284 測試, 76% 覆蓋率)
+- ✅ 完整的測試覆蓋 (574 測試, 99% 覆蓋率)
 
 **前端 (75%+ 完成)**
 - ✅ SvelteKit + Houdini 整合

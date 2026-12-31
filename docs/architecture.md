@@ -25,7 +25,7 @@
 - **PostgreSQL 18** - 主要資料庫
 - **FastAPI** - Web 框架
 - **Strawberry** - GraphQL 函式庫
-- **SQLAlchemy 2.0** - ORM
+- **SQLAlchemy 2.1** - ORM
 
 #### 選用元件（未來擴充）
 - **pgvector** - 向量搜尋（尚未實作）

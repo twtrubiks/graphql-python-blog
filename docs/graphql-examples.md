@@ -124,8 +124,9 @@ query GetPostsByTag($tagSlug: String!, $limit: Int = 10) {
 ### Union Type 搜尋
 
 ```graphql
-query Search($term: String!) {
-  search(term: $term) {
+# limit 是文章與用戶「各自」最多回傳的筆數（預設 20，上限 50）；空白的搜尋詞回傳空陣列
+query Search($term: String!, $limit: Int) {
+  search(term: $term, limit: $limit) {
     __typename
     ... on PostType {
       id

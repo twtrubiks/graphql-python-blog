@@ -169,6 +169,26 @@ alembic upgrade head
 1. 確認 PostgreSQL 服務運行中: `docker compose up -d`
 2. 檢查 `.env` 檔案的資料庫連線設定
 
+### Q2-1: `relation "users" already exists`
+
+**問題**:
+
+第一次執行 `alembic upgrade head` 就失敗，訊息是資料表已經存在。
+
+**原因**:
+
+`DEBUG=True` 時後端啟動會呼叫 `Base.metadata.create_all()` 直接建表。
+如果在執行 migration **之前**就先啟動過後端，資料表已經存在，卻沒有 alembic 的版本紀錄
+（`alembic_version` 資料表），alembic 會從第一個 migration 開始跑而撞上既有的資料表。
+
+**解決**:
+
+- 開發資料可以丟掉：刪掉資料庫重來，並且**先跑 migration 再啟動後端**。
+- 資料要保留，而且確定資料表結構和某個版本一致：用 `alembic stamp <revision>` 告訴 alembic
+  「資料庫已經在這個版本」，再執行 `alembic upgrade head` 套用之後的 migration。
+
+用 Docker 啟動（`docker compose --profile full up`）不會遇到這個問題：`migrate` 服務會先跑完，後端才啟動。
+
 ### Q3: 自動偵測沒有找到變更
 
 **問題**:

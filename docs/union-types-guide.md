@@ -297,77 +297,64 @@ from app.graphql.types.post import PostType
 from app.graphql.types.user import UserType
 
 
+DEFAULT_SEARCH_LIMIT = 20
+
+
 @strawberry.type
 class SearchQuery:
     @strawberry.field
     async def search(
         self,
         term: str,
-        info: strawberry.Info
+        info: strawberry.Info,
+        limit: int = DEFAULT_SEARCH_LIMIT,
     ) -> List[SearchResult]:
-        """搜尋文章和用戶"""
+        """搜尋文章和用戶；limit 是文章與用戶「各自」最多回傳的筆數"""
+        # 空白的搜尋詞會符合每一筆資料，等於把整個資料庫倒出來
+        search_term = term.strip().lower()
+        if not search_term:
+            return []
+        limit = min(max(limit, 1), MAX_PAGE_SIZE)
+
         db: AsyncSession = info.context["db_session"]
         results: List[SearchResult] = []
 
-        search_term = term.lower()
+        def matches(column):
+            # autoescape：使用者輸入的 % 和 _ 當成一般字元，而不是 LIKE 的萬用字元
+            return func.lower(column).contains(search_term, autoescape=True)
 
         # 搜尋文章（只搜尋已發布且未被軟刪除的）
-        post_stmt = select(Post).where(
-            or_(
-                func.lower(Post.title).contains(search_term),
-                func.lower(Post.content).contains(search_term),
-                func.lower(Post.excerpt).contains(search_term)
-            ),
-            Post.status == "published",
-            Post.deleted_at.is_(None)
-        )
-
-        post_result = await db.execute(post_stmt)
-        posts = post_result.scalars().all()
-
-        for post in posts:
-            # 轉換為 PostType
-            post_type = PostType(
-                id=post.id,
-                title=post.title,
-                slug=post.slug,
-                content=post.content,
-                status=post.status,
-                author_id=post.author_id,
-                published_at=post.published_at,
-                created_at=post.created_at,
-                updated_at=post.updated_at
+        post_stmt = (
+            select(Post)
+            .where(
+                or_(matches(Post.title), matches(Post.content), matches(Post.excerpt)),
+                Post.status == PostStatus.PUBLISHED,
+                Post.deleted_at.is_(None),
             )
-            # 設置私有的 excerpt 欄位
-            post_type._excerpt = post.excerpt
-            results.append(post_type)
+            .order_by(Post.published_at.desc(), Post.id.desc())
+            .limit(limit)
+        )
+        posts = (await db.execute(post_stmt)).scalars().all()
+        results.extend(PostType.from_columns(post) for post in posts)
 
         # 搜尋用戶
-        user_stmt = select(User).where(
-            or_(
-                func.lower(User.username).contains(search_term),
-                func.lower(User.bio).contains(search_term) if User.bio else False
-            )
+        user_stmt = (
+            select(User)
+            .where(or_(matches(User.username), matches(User.bio)))
+            .order_by(User.username)
+            .limit(limit)
         )
-
-        user_result = await db.execute(user_stmt)
-        users = user_result.scalars().all()
-
-        for user in users:
-            # 轉換為 UserType
-            user_type = UserType(
-                id=str(user.id),
-                email=user.email,
-                username=user.username,
-                bio=user.bio,
-                is_active=user.is_active,
-                is_superuser=user.is_superuser,
-                created_at=user.created_at
-            )
-            results.append(user_type)
+        users = (await db.execute(user_stmt)).scalars().all()
+        results.extend(UserType.from_orm(user) for user in users)
 
         return results
 ```
+
+搜尋這類「使用者輸入什麼就查什麼」的欄位要注意三件事：
+
+- **筆數上限**：沒有 `limit` 的話，一個常見的字就能撈出整個資料庫。
+- **空白的搜尋詞**：`"%" + "" + "%"` 會符合每一筆資料。
+- **LIKE 萬用字元**：`%` 和 `_` 要跳脫，否則搜尋 `_` 等於搜尋「任何一個字元」。
 
 ### 3. 客戶端查詢
 

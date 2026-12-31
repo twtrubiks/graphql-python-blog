@@ -202,7 +202,9 @@ class UserType:
 ### 3. 效能考量
 
 - 使用 DataLoader 批次載入權限檢查所需資料
-- 快取權限檢查結果避免重複查詢
+- 快取權限檢查結果避免重複查詢。權限類別是逐欄位執行的：`users { email }` 回傳 50 個使用者，
+  `IsOwnerOrSuperuser` 就執行 50 次。本專案把「目前登入的使用者」快取在 context
+  （`GraphQLContext.get_current_user()`），同一個請求只查一次資料庫
 - 在適當層級進行權限檢查，避免過度檢查
 
 ### 4. 安全原則

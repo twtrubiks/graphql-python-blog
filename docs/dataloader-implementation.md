@@ -150,24 +150,38 @@ async def author(self, info: strawberry.Info) -> UserType:
 DataLoader 透過 `GraphQLContext` 類別延遲初始化，只在需要時才建立：
 
 ```python
-# app/main.py
-class GraphQLContext:
-    def __init__(self, db_session: AsyncSession):
-        self.db_session = db_session
+# app/main.py（節錄）
+class GraphQLContext(BaseContext):
+    def __init__(self, db_session, session_factory):
+        super().__init__()
+        self._db_session = db_session
+        self.session_factory = session_factory
         self._dataloaders = None  # 延遲初始化，提升效能
 
     @property
     def dataloaders(self) -> DataLoaderContext:
-        # 只在首次存取時才建立 DataLoader
+        # WebSocket：DataLoader 跟著操作走，每筆結果重新建立
+        scope = current_stream_scope()
+        if scope is not None:
+            return scope.dataloaders
+        # HTTP：只在首次存取時才建立，整個請求共用
         if self._dataloaders is None:
             self._dataloaders = DataLoaderContext(self.db_session, self.user_id)
         return self._dataloaders
-
-async def get_context(
-    db_session: AsyncSession = Depends(get_async_session),
-) -> GraphQLContext:
-    return GraphQLContext(db_session)
 ```
+
+DataLoader 的快取是「請求級別」的。HTTP 一個請求一個 context，自然符合。
+WebSocket 的 context 整條連線只建立一次，快取如果跟著 context 走，
+同一條連線收到的第二個訂閱事件會讀到第一個事件時的舊資料，所以改成每送出一筆結果就重新建立。
+細節見 [Subscription 指南](./subscription-guide.md) 的「WebSocket 與資料庫連線」。
+
+### 目前登入的使用者也只查一次
+
+`email` 這類欄位掛了權限檢查（`IsOwnerOrSuperuser`），權限類別會**逐欄位**執行。
+每次都去查「目前是誰」的話，`users(limit: 50) { email }` 會多出 50 次查詢，是另一種 N+1。
+`GraphQLContext.get_current_user()` 把結果快取在 context 上，同一個請求不論呼叫幾次都只查一次。
+
+快取的是 task 而不是查詢結果：同一層的欄位會同時解析，要讓它們等同一個查詢，而不是各自送出。
 
 ## 測試覆蓋
 
