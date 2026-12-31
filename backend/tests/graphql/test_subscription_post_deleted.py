@@ -14,6 +14,7 @@ from app.graphql.subscriptions.post_deleted import (
     PostDeletedEvent,
     PostDeletedSubscription
 )
+from app.core.database import create_session_factory
 from tests.utils import FakeSubscriptionInfo
 
 
@@ -189,17 +190,17 @@ class TestPostDeletedEvent:
 class TestPostDeletedSubscription:
     """測試 GraphQL Subscription resolver"""
 
-    async def test_subscription_resolver_yields_post_id(self):
+    async def test_subscription_resolver_yields_post_id(self, test_engine, test_user):
         """測試 GraphQL subscription resolver 返回被刪除的文章 ID"""
         subscription = PostDeletedSubscription()
 
-        user_id = 50
+        user_id = test_user.id  # 訂閱前會確認帳號存在且未停用
         follower_ids = [user_id]
         deleted_post_id = 104
 
         # 開始訂閱（訂閱者身分來自已認證的 context，而非客戶端參數）
         subscription_gen = subscription.post_deleted(
-            info=FakeSubscriptionInfo(user_id=user_id)
+            info=FakeSubscriptionInfo(user_id=user_id, session_factory=create_session_factory(test_engine))
         )
 
         # 在延遲後發布刪除事件
@@ -219,16 +220,16 @@ class TestPostDeletedSubscription:
         await subscription_gen.aclose()
         assert user_id not in PostDeletedEvent._subscribers
 
-    async def test_subscription_resolver_returns_string_id(self):
+    async def test_subscription_resolver_returns_string_id(self, test_engine, test_user):
         """測試 subscription resolver 返回可轉換為字串的 ID"""
         subscription = PostDeletedSubscription()
 
-        user_id = 51
+        user_id = test_user.id  # 訂閱前會確認帳號存在且未停用
         follower_ids = [user_id]
         deleted_post_id = 105
 
         subscription_gen = subscription.post_deleted(
-            info=FakeSubscriptionInfo(user_id=user_id)
+            info=FakeSubscriptionInfo(user_id=user_id, session_factory=create_session_factory(test_engine))
         )
 
         async def publish_after_delay():
@@ -255,3 +256,16 @@ class TestPostDeletedSubscription:
 
         with pytest.raises(Exception, match="^Authentication required$"):
             await anext(subscription_gen)
+
+    async def test_subscription_rejects_disabled_user(self, test_engine, user_factory):
+        """帳號被停用後，尚未過期的 token 不能再訂閱"""
+        disabled = await user_factory.create(is_active=False)
+        subscription = PostDeletedSubscription()
+
+        subscription_gen = subscription.post_deleted(
+            info=FakeSubscriptionInfo(user_id=disabled.id, session_factory=create_session_factory(test_engine))
+        )
+
+        with pytest.raises(Exception, match="^Authentication required$"):
+            await anext(subscription_gen)
+        assert disabled.id not in PostDeletedEvent._subscribers

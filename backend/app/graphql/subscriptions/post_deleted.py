@@ -6,6 +6,8 @@
 """
 
 import strawberry
+
+from app.core.auth import authenticate_subscriber
 from typing import AsyncGenerator, List
 import asyncio
 
@@ -95,9 +97,8 @@ class PostDeletedSubscription:
         Yields:
             strawberry.ID: 被刪除的文章 ID
         """
-        user_id_int = info.context.user_id
-        if user_id_int is None:
-            raise Exception("Authentication required")
+        # 帳號被停用後，尚未過期的 token 也不能再訂閱
+        user_id_int = (await authenticate_subscriber(info)).id
 
         queue = PostDeletedEvent.subscribe(user_id_int)
 

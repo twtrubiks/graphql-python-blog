@@ -13,6 +13,7 @@ import strawberry
 from typing import AsyncGenerator, List
 import asyncio
 
+from app.core.auth import authenticate_subscriber
 from app.graphql.types.post import PostType
 
 
@@ -101,9 +102,8 @@ class FollowedUserPostSubscription:
         Yields:
             PostType: 追蹤用戶發布的新文章
         """
-        user_id_int = info.context.user_id
-        if user_id_int is None:
-            raise Exception("Authentication required")
+        # 帳號被停用後，尚未過期的 token 也不能再訂閱
+        user_id_int = (await authenticate_subscriber(info)).id
 
         queue = FollowedUserPostEvent.subscribe(user_id_int)
 

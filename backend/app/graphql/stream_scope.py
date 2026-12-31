@@ -30,6 +30,7 @@ class StreamScope:
         self._user_id = user_id
         self._session: Optional[AsyncSession] = None
         self._dataloaders: Optional[DataLoaderContext] = None
+        self._current_user_task = None  # 見 GraphQLContext.get_current_user
 
     @property
     def db_session(self) -> AsyncSession:
@@ -46,6 +47,7 @@ class StreamScope:
     async def release(self) -> None:
         """關閉 session（連線回到連線池）並丟掉 DataLoader 的快取"""
         session, self._session, self._dataloaders = self._session, None, None
+        self._current_user_task = None
         if session is not None:
             await session.close()
 

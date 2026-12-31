@@ -1,50 +1,34 @@
 from typing import Optional
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 from strawberry.types import Info
 
+from app.core.security import decode_access_token
 from app.models.user import User
-from app.services.auth import AuthService
 
 
-async def get_current_user(
-    info: Info,
-    token: Optional[str] = None
-) -> Optional[User]:
+async def get_current_user(info: Info) -> Optional[User]:
     """
-    從 JWT token 獲取當前用戶
-    可以從 Authorization header 或直接傳入 token
+    目前登入的使用者；未登入、token 無效或過期、帳號已停用時回傳 None。
+
+    身分來自 Authorization header（HTTP）或 connectionParams（WebSocket），
+    結果由 context 快取，同一個請求不論呼叫幾次都只查一次資料庫。
     """
-    db_session = info.context.get("db_session")
-    request = info.context.get("request")
-    
-    # 嘗試從 request headers 獲取 token
-    if not token and request:
-        auth_header = request.headers.get("Authorization")
-        if auth_header and auth_header.startswith("Bearer "):
-            token = auth_header.replace("Bearer ", "")
-    
-    if not token:
+    context = info.context
+    if hasattr(context, "get_current_user"):
+        return await context.get_current_user()
+
+    # 直接呼叫 schema.execute、以 dict 當 context 的情況（教學用的 DataLoader 測試）：
+    # 沒有 request 也就沒有 token，一律視為未登入
+    request = context.get("request")
+    authorization = request.headers.get("Authorization") if request else None
+    if not authorization or not authorization.startswith("Bearer "):
         return None
-    
-    # 驗證 token
-    payload = AuthService.verify_token(token)
-    if not payload:
-        return None
-    
-    # 從資料庫獲取用戶
-    user_id = payload.get("sub")
+    payload = decode_access_token(authorization[7:])
+    user_id = payload.get("sub") if payload else None
     if not user_id:
         return None
-    
-    result = await db_session.execute(
-        select(User).where(User.id == int(user_id))
-    )
-    user = result.scalar_one_or_none()
-    
-    if not user or not user.is_active:
+    user = await context.get("db_session").get(User, int(user_id))
+    if user is None or not user.is_active:
         return None
-    
     return user
 
 
@@ -65,3 +49,22 @@ async def get_current_user_optional(info: Info) -> Optional[User]:
     如果未認證，返回 None 而不拋出錯誤
     """
     return await get_current_user(info)
+
+
+async def authenticate_subscriber(info: Info) -> User:
+    """
+    訂閱開始時確認訂閱者身分，未登入或帳號已停用時拋出錯誤。
+
+    訂閱會一直開到 WebSocket 斷線，這裡用獨立的 session 查完就把連線還給連線池，
+    不沿用 context 的 session：否則每個訂閱者在收到第一個事件前都各占一條連線。
+    """
+    user_id = info.context.user_id
+    if user_id is None:
+        raise Exception("Authentication required")
+
+    async with info.context.session_factory() as db:
+        user = await db.get(User, user_id)
+
+    if user is None or not user.is_active:
+        raise Exception("Authentication required")
+    return user

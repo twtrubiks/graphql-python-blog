@@ -3,9 +3,8 @@ from typing import AsyncGenerator
 import asyncio
 from enum import Enum
 from datetime import datetime, timezone
-from sqlalchemy import select
 
-from app.models.user import User
+from app.core.auth import authenticate_subscriber
 
 
 @strawberry.enum
@@ -119,20 +118,12 @@ class UserStatusSubscription:
         （connectionParams 中的 JWT），不接受客戶端自行指定，
         避免偽造他人的上線／離線狀態（IDOR）。
         """
-        user_id = info.context.user_id
-        if user_id is None:
-            raise Exception("Authentication required")
-
-        # username 以資料庫為準，不信任客戶端。
-        # 訂閱會一直開到 WebSocket 斷線，查完就要把連線還給連線池：
+        # username 以資料庫為準，不信任客戶端；停用的帳號即使 token 還沒過期也不能上線。
+        # authenticate_subscriber 查完就把連線還給連線池：訂閱會一直開到 WebSocket 斷線，
         # 沿用 context 的 session 會讓每個訂閱者各占一條連線，約 30 人在線就把連線池占滿
-        async with info.context.session_factory() as db:
-            user = await db.scalar(select(User).where(User.id == user_id))
-        # 停用的帳號即使 token 還沒過期也不能上線
-        if user is None or not user.is_active:
-            raise Exception("Authentication required")
+        user = await authenticate_subscriber(info)
 
-        user_id_str = str(user_id)
+        user_id_str = str(user.id)
         username = user.username
 
         # 先訂閱，再通知上線（確保自己也能收到上線事件）

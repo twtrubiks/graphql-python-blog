@@ -16,6 +16,7 @@ GraphQL Blog Platform - 主應用程式入口
 5. 異步處理提升效能
 """
 
+import asyncio
 from contextlib import asynccontextmanager
 from typing import Optional, Any
 from fastapi import FastAPI, Depends, WebSocket
@@ -31,6 +32,7 @@ from app.graphql.schema import schema
 from app.graphql.dataloaders import DataLoaderContext
 from app.graphql.stream_scope import current_stream_scope
 from app.core.security import decode_access_token
+from app.models.user import User
 
 # 哨兵值，用於區分「未初始化」和「None」
 _UNSET = object()
@@ -88,6 +90,7 @@ class GraphQLContext(BaseContext):
         self.session_factory = session_factory  # 背景工作用，不能沿用請求結束就關閉的 db_session
         self._dataloaders = None  # 延遲初始化，提升效能
         self._user_id: Any = _UNSET  # 使用哨兵值區分「未初始化」和「None」
+        self._current_user_task: Optional[asyncio.Future] = None  # 目前使用者只查一次
 
     def __getitem__(self, key: str) -> Any:
         """Support dictionary-style access for backward compatibility"""
@@ -136,6 +139,37 @@ class GraphQLContext(BaseContext):
         if self._dataloaders is None:
             self._dataloaders = DataLoaderContext(self.db_session, self.user_id)
         return self._dataloaders
+
+    async def get_current_user(self) -> Optional[User]:
+        """
+        目前登入的使用者（已停用或不存在的帳號回傳 None），同一個請求只查一次資料庫。
+
+        權限類別會逐欄位呼叫（例如 users { email } 的每一筆 email 各檢查一次），
+        沒有快取的話 50 個使用者就多 50 次查詢。
+        存的是 task 而不是結果：同一層的欄位會同時解析，要讓它們等同一個查詢，而不是各自送出。
+        """
+        # WebSocket：跟著操作的 scope 走，每筆結果重新查，停用帳號才會即時生效
+        holder = current_stream_scope() or self
+        if holder._current_user_task is None:
+            holder._current_user_task = asyncio.ensure_future(self._load_current_user())
+        return await holder._current_user_task
+
+    def set_current_user(self, user: User) -> None:
+        """登入／註冊成功後，這個請求接下來就以該使用者的身分解析（例如回傳自己的 email）"""
+        holder = current_stream_scope() or self
+        future: asyncio.Future = asyncio.get_running_loop().create_future()
+        future.set_result(user)
+        holder._current_user_task = future
+        self._user_id = user.id
+
+    async def _load_current_user(self) -> Optional[User]:
+        user_id = self.user_id
+        if user_id is None:
+            return None
+        user = await self.db_session.get(User, user_id)
+        if user is None or not user.is_active:
+            return None
+        return user
 
     def _decode_user_id_from_authorization(self, authorization: Optional[str]) -> Optional[int]:
         """從 Authorization header 解碼用戶 ID"""

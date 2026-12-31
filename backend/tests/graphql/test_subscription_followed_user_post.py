@@ -17,6 +17,7 @@ from app.graphql.subscriptions.followed_user_post import (
 )
 from app.graphql.types.post import PostType
 from app.models.post import PostStatus
+from app.core.database import create_session_factory
 from tests.utils import FakeSubscriptionInfo
 
 
@@ -244,11 +245,11 @@ class TestFollowedUserPostEvent:
 class TestFollowedUserPostSubscription:
     """測試 GraphQL Subscription resolver"""
 
-    async def test_subscription_resolver(self):
+    async def test_subscription_resolver(self, test_engine, test_user):
         """測試 GraphQL subscription resolver"""
         subscription = FollowedUserPostSubscription()
 
-        user_id = 50
+        user_id = test_user.id  # 訂閱前會確認帳號存在且未停用
         follower_ids = [user_id]
 
         test_post = PostType(
@@ -266,7 +267,7 @@ class TestFollowedUserPostSubscription:
 
         # 開始訂閱（訂閱者身分來自已認證的 context，而非客戶端參數）
         subscription_gen = subscription.followed_user_posted(
-            info=FakeSubscriptionInfo(user_id=user_id)
+            info=FakeSubscriptionInfo(user_id=user_id, session_factory=create_session_factory(test_engine))
         )
 
         # 在延遲後發布文章
@@ -297,3 +298,16 @@ class TestFollowedUserPostSubscription:
 
         with pytest.raises(Exception, match="^Authentication required$"):
             await anext(subscription_gen)
+
+    async def test_subscription_rejects_disabled_user(self, test_engine, user_factory):
+        """帳號被停用後，尚未過期的 token 不能再訂閱"""
+        disabled = await user_factory.create(is_active=False)
+        subscription = FollowedUserPostSubscription()
+
+        subscription_gen = subscription.followed_user_posted(
+            info=FakeSubscriptionInfo(user_id=disabled.id, session_factory=create_session_factory(test_engine))
+        )
+
+        with pytest.raises(Exception, match="^Authentication required$"):
+            await anext(subscription_gen)
+        assert disabled.id not in FollowedUserPostEvent._subscribers
