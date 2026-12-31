@@ -51,7 +51,9 @@
 		try {
 			const slug = page.params.slug;
 			// 網址參數是 slug，要用 slug 查：放進 id 的話，純數字的 slug（例如標題是 20250101）會被當成文章 ID
-			const result = await getPostStore.fetch({ variables: { slug } });
+			// 這裡是「讀一次、填進表單」，不是持續顯示快取的內容，所以直接向伺服器要最新的：
+			// 用快取裡可能過期的內容當編輯的起點，存檔時會把別處的修改蓋掉
+			const result = await getPostStore.fetch({ variables: { slug }, policy: 'NetworkOnly' });
 
 			if (result.data?.post) {
 				const post = result.data.post;

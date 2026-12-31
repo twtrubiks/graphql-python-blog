@@ -67,8 +67,10 @@
 				const newPost = data.followedUserPosted;
 				if (newPost.id !== lastFollowedPostId) {
 					lastFollowedPostId = newPost.id;
-					// 寫入共用 store，讓 /following 頁面即時更新列表（不需自行重複訂閱）
-					followedFeed.latestPost = newPost;
+					// 文章本身不必傳給 /following 頁面：訂閱文件裡的 ...Following_Posts_insert
+					// 已經把它寫進 Houdini 快取，清單會自動多出這一篇。這裡只通知「有新文章」，
+					// 讓頁面重新查詢總數與頁數
+					followedFeed.notifyNewPost();
 					handleFollowedUserPost(newPost);
 				}
 			}
@@ -226,7 +228,8 @@
 		try {
 			// 先獲取當前在線用戶列表
 			const onlineUsersStore = new GetOnlineUsersStore();
-			const result = await onlineUsersStore.fetch();
+			// 在線名單要的是此刻的狀態，不讀快取
+			const result = await onlineUsersStore.fetch({ policy: 'NetworkOnly' });
 
 			if (result.data?.onlineUsers) {
 				// 設置初始狀態

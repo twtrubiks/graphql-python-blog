@@ -1,15 +1,10 @@
 mutation AddComment($postId: ID!, $content: String!) {
   addComment(postId: $postId, content: $content) {
     id
-    content
-    createdAt
-    updatedAt
-    isDeleted
-    author {
-      id
-      username
-      avatarUrl
-    }
+    # 把新留言放進這篇文章的留言清單（GetPost 的 @paginate(name: "Post_Comments")）。
+    # 清單掛在文章底下，用 @parentID 指出是哪一篇
+    ...Post_Comments_insert @parentID(value: $postId)
+    # 帶回文章的留言數，快取裡這篇文章的 totalComments 會跟著更新（列表頁也是）
     post {
       id
       totalComments

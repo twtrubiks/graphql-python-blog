@@ -1,27 +1,15 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { goto } from '$app/navigation';
-	import { GetUserProfileStore, GetUserPostsStore, FollowUserStore, UnfollowUserStore } from '$houdini';
+	import { GetUserProfileStore, GetUserPostsStore } from '$houdini';
 	import { auth } from '$lib/stores/auth.svelte';
 	import { notifications } from '$lib/stores/notifications.svelte';
+	import { toggleFollow } from '$lib/utils/follow';
 	import PostCard from '$lib/components/PostCard.svelte';
 
 	const userProfileStore = new GetUserProfileStore();
 	const userPostsStore = new GetUserPostsStore();
-	const followStore = new FollowUserStore();
-	const unfollowStore = new UnfollowUserStore();
 
-	let isLoading = $state(true);
-	let isPostsLoading = $state(true);
-	let userData = $state<any>(null);
-	let postsData = $state<any>(null);
-	let currentPage = $state(1);
-	let limit = $state(10);
-	let notFound = $state(false);
-
-	// 本地追蹤狀態（樂觀 UI）
-	let localFollowersCount = $state(0);
-	let localIsFollowedByMe = $state(false);
+	const limit = 10;
 	let isFollowing = $state(false);
 
 	// 判斷是否為自己的頁面
@@ -30,101 +18,46 @@
 		auth.user?.username === page.params.username
 	);
 
-	// 載入用戶資料
+	// 用戶名稱改變（包含第一次進來）時載入個人資料與第一頁文章。
+	// 這裡只負責「發出查詢」，畫面直接讀 store：
+	// 追蹤／取消追蹤、按讚、刪除文章等結果寫進快取後，store 會自動帶出新的值
 	$effect(() => {
-		loadUserProfile();
-	});
-
-	// 當用戶資料載入後，同步追蹤狀態
-	$effect(() => {
-		if (userData) {
-			localFollowersCount = userData.followersCount;
-			localIsFollowedByMe = userData.isFollowedByMe ?? false;
-		}
-	});
-
-	async function loadUserProfile() {
-		isLoading = true;
-		notFound = false;
-		try {
-			const result = await userProfileStore.fetch({
-				variables: { username: page.params.username! }
-			});
-			userData = result.data?.user;
-			if (!userData) {
-				notFound = true;
-			} else {
-				// 載入用戶的文章
-				await loadUserPosts();
-			}
-		} catch (error) {
+		const username = page.params.username!;
+		userProfileStore.fetch({ variables: { username } }).catch((error) => {
 			console.error('Failed to load user profile:', error);
 			notifications.error('載入用戶資料失敗');
-		} finally {
-			isLoading = false;
-		}
+		});
+		loadUserPosts(1, username);
+	});
+
+	function loadUserPosts(pg: number, username: string = page.params.username!) {
+		userPostsStore
+			.fetch({ variables: { authorUsername: username, page: pg, limit } })
+			.catch((error) => console.error('Failed to load user posts:', error));
 	}
 
-	async function loadUserPosts(pg: number = 1) {
-		isPostsLoading = true;
-		try {
-			const result = await userPostsStore.fetch({
-				variables: {
-					authorUsername: page.params.username!,
-					page: pg,
-					limit
-				}
-			});
-			postsData = result.data?.postsByAuthor;
-			currentPage = pg;
-		} catch (error) {
-			console.error('Failed to load user posts:', error);
-		} finally {
-			isPostsLoading = false;
-		}
-	}
+	// 換到另一位用戶後、新資料回來之前，store 裡還是上一位的資料，不要顯示
+	let isCurrentProfile = $derived($userProfileStore.variables?.username === page.params.username);
+	let userData = $derived(isCurrentProfile ? $userProfileStore.data?.user ?? null : null);
+	let isLoading = $derived(!userData && (!isCurrentProfile || $userProfileStore.fetching));
+	let notFound = $derived(isCurrentProfile && !$userProfileStore.fetching && !userData);
+
+	let isCurrentPosts = $derived($userPostsStore.variables?.authorUsername === page.params.username);
+	let postsData = $derived(isCurrentPosts ? $userPostsStore.data?.postsByAuthor ?? null : null);
+	let isPostsLoading = $derived($userPostsStore.fetching && !postsData);
+	let currentPage = $derived(postsData?.pageInfo.currentPage ?? 1);
 
 	async function handleFollow() {
-		if (!auth.isAuthenticated) {
-			notifications.warning('請先登入才能追蹤用戶');
-			await goto('/login');
-			return;
-		}
-
 		if (!userData) return;
-
 		isFollowing = true;
 		try {
-			if (localIsFollowedByMe) {
-				// 取消追蹤
-				const result = await unfollowStore.mutate({ userId: userData.id });
-				if (result.data?.unfollowUser?.success) {
-					localIsFollowedByMe = false;
-					localFollowersCount -= 1;
-					notifications.success('已取消追蹤');
-				} else {
-					notifications.error(result.data?.unfollowUser?.message || '取消追蹤失敗');
-				}
-			} else {
-				// 追蹤
-				const result = await followStore.mutate({ userId: userData.id });
-				if (result.data?.followUser?.success) {
-					localIsFollowedByMe = true;
-					localFollowersCount += 1;
-					notifications.success('追蹤成功');
-				} else {
-					notifications.error(result.data?.followUser?.message || '追蹤失敗');
-				}
-			}
-		} catch (err) {
-			console.error('Follow toggle failed:', err);
-			notifications.error('操作失敗，請稍後再試');
+			await toggleFollow(userData);
 		} finally {
 			isFollowing = false;
 		}
 	}
 
-	function formatDate(dateString: string) {
+	function formatDate(dateString: Date | string) {
 		const date = new Date(dateString);
 		return new Intl.DateTimeFormat('zh-TW', {
 			year: 'numeric',
@@ -198,13 +131,13 @@
 								<button
 									onclick={handleFollow}
 									disabled={isFollowing}
-									class="px-6 py-2 font-medium rounded-full transition-colors {localIsFollowedByMe
+									class="px-6 py-2 font-medium rounded-full transition-colors {userData.isFollowedByMe
 										? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
 										: 'bg-primary-600 text-white hover:bg-primary-700'}"
 								>
 									{#if isFollowing}
 										<span class="inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin"></span>
-									{:else if localIsFollowedByMe}
+									{:else if userData.isFollowedByMe}
 										追蹤中
 									{:else}
 										追蹤
@@ -222,7 +155,7 @@
 					<!-- Stats -->
 					<div class="flex items-center gap-6 text-sm">
 						<a href="/users/{userData.username}/followers" class="hover:text-primary-600 transition-colors">
-							<strong class="text-gray-900">{localFollowersCount}</strong>
+							<strong class="text-gray-900">{userData.followersCount}</strong>
 							<span class="text-gray-600">追蹤者</span>
 						</a>
 						<a href="/users/{userData.username}/following" class="hover:text-primary-600 transition-colors">
@@ -254,9 +187,9 @@
 					</div>
 				{/each}
 			</div>
-		{:else if postsData?.edges?.length > 0}
+		{:else if postsData && postsData.edges.length > 0}
 			<div class="space-y-6">
-				{#each postsData.edges as { node: post }}
+				{#each postsData.edges as { node: post } (post.id)}
 					<PostCard
 						postId={post.id}
 						title={post.title}

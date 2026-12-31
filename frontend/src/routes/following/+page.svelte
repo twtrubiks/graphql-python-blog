@@ -4,168 +4,75 @@
 	import { notifications } from '$lib/stores/notifications.svelte';
 	import { followedFeed } from '$lib/stores/followedFeed.svelte';
 	import { useAuthGuard } from '$lib/utils/authGuard.svelte';
-	import { onMount, onDestroy, untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 
 	const postsStore = new GetFollowingPostsStore();
+	// 追蹤的作者刪除文章的事件。訂閱文件裡的 @PostType_delete 會把文章從快取移除，
+	// 這個頁面的清單（以及其他頁面的）自動少掉那一篇，這裡只負責顯示通知
+	const postDeletedStore = new PostDeletedStore();
 
-	let currentPage = $state(1);
-	let limit = $state(10);
-	let isLoading = $state(true);
-	let postsData = $state<any>(null);
+	const limit = 10;
 
-	// 新文章訂閱由 +layout.svelte 統一建立（全站僅一條 FollowedUserPosted 訂閱），
-	// 此頁透過 followedFeed store 消費資料與連線狀態
+	// 新文章訂閱由 +layout.svelte 統一建立（全站僅一條 FollowedUserPosted 訂閱）。
+	// 訂閱文件裡的 ...Following_Posts_insert @prepend 會把新文章放到這個頁面清單的最上面，
+	// 畫面立刻就有；這裡再向伺服器查一次，補上總數與頁數（不在第一頁時也把清單校正回來）
 	let subscriptionStatus = $derived(followedFeed.status);
-
-	// Subscription 狀態 - 文章刪除
-	let postDeletedStore: PostDeletedStore | null = null;
-	let isDeleteSubscriptionActive = $state(false);
-	let deleteStoreUnsubscribe: (() => void) | null = null;
-
-	useAuthGuard('請先登入才能查看追蹤動態');
-
-	// 清除進入頁面前殘留的舊文章（可能已在其他頁通知過，且會包含在初次 loadPosts 結果中），
-	// 只處理停留本頁期間新收到的文章。於 init 同步清除，確保早於下方消費 effect 首次執行。
-	followedFeed.latestPost = null;
-
-	// 載入文章
-	// untrack 避免 loadPosts 內讀取的 currentPage/limit 被追蹤，
-	// 否則換頁後 effect 會重跑造成雙重 fetch
+	const seenNewPostCount = followedFeed.newPostCount;
 	$effect(() => {
-		if (auth.isAuthenticated) {
-			untrack(() => loadPosts());
+		if (followedFeed.newPostCount !== seenNewPostCount) {
+			untrack(() => loadPosts(currentPage, 'NetworkOnly'));
 		}
 	});
 
-	// 消費 layout 訂閱寫入的最新追蹤文章
-	$effect(() => {
-		const newPost = followedFeed.latestPost;
-		if (!newPost) return;
+	useAuthGuard('請先登入才能查看追蹤動態');
 
-		// 消費後清除，避免重複處理
-		followedFeed.latestPost = null;
-		untrack(() => handleNewPost(newPost));
+	// 畫面直接讀 store；訂閱事件寫進快取後清單自動更新
+	let postsData = $derived($postsStore.data?.followingPosts ?? null);
+	let isLoading = $derived($postsStore.fetching && !postsData);
+	let currentPage = $derived(postsData?.pageInfo.currentPage ?? 1);
+
+	// 登入後載入文章（untrack：只在登入狀態改變時重跑，換頁由 handlePageChange 負責）
+	$effect(() => {
+		if (auth.isAuthenticated) {
+			untrack(() => loadPosts(1));
+		}
 	});
 
 	onMount(() => {
-		if (!auth.isAuthenticated || !auth.user?.id) return;
+		if (!auth.isAuthenticated) return;
 
-		// 初始化文章刪除 subscription
-		postDeletedStore = new PostDeletedStore();
-		deleteStoreUnsubscribe = postDeletedStore.subscribe((value: any) => {
-			if (!value || !isDeleteSubscriptionActive) return;
-
-			if (value.data?.postDeleted) {
-				const deletedPostId = value.data.postDeleted;
-				handlePostDeleted(deletedPostId);
+		let lastDeletedId: string | null = null;
+		const unsubscribe = postDeletedStore.subscribe((value) => {
+			const deletedId = value.data?.postDeleted;
+			// store 在 fetching 等狀態改變時會重新送出同一筆資料，同一個 id 只通知一次
+			if (deletedId && deletedId !== lastDeletedId) {
+				lastDeletedId = deletedId;
+				notifications.info('有一篇追蹤的文章已被作者刪除');
+				// 文章已經從清單消失了；重新查詢補上總數，並把下一頁的文章遞補上來
+				loadPosts(currentPage, 'NetworkOnly');
 			}
-
 			// Houdini subscription store 只有 errors 陣列（成功時也會帶空陣列），沒有 error 欄位
 			if (value.errors?.length) {
 				console.error('[PostDeleted] Error:', value.errors);
 			}
 		});
-		startDeleteSubscription();
+		// 訂閱者身分由後端從 WebSocket 認證資訊判定，不需要傳 userId
+		postDeletedStore.listen().catch((error) => {
+			console.error('[PostDeleted] Failed to connect:', error);
+		});
 
 		return () => {
-			if (deleteStoreUnsubscribe) {
-				deleteStoreUnsubscribe();
-				deleteStoreUnsubscribe = null;
-			}
+			unsubscribe();
+			postDeletedStore.unlisten();
 		};
 	});
 
-	onDestroy(async () => {
-		if (deleteStoreUnsubscribe) {
-			deleteStoreUnsubscribe();
-			deleteStoreUnsubscribe = null;
-		}
-		if (postDeletedStore && isDeleteSubscriptionActive) {
-			await postDeletedStore.unlisten();
-			isDeleteSubscriptionActive = false;
-		}
-	});
-
-	function handleNewPost(newPost: any) {
-		// 檢查是否已存在
-		const exists = postsData?.edges?.some((edge: any) => edge.node.id === newPost.id);
-		if (exists) return;
-
-		// 將新文章加入列表頂部
-		postsData = {
-			...postsData,
-			edges: [{ node: newPost }, ...(postsData?.edges || []).slice(0, limit - 1)],
-			pageInfo: {
-				...postsData?.pageInfo,
-				totalCount: (postsData?.pageInfo?.totalCount || 0) + 1
-			}
-		};
-
-		// 顯示通知
-		const authorName = newPost.author?.fullName || newPost.author?.username || '某用戶';
-		notifications.info(`${authorName} 發布了新文章：${newPost.title}`, {
-			duration: 6000,
-			link: {
-				text: '立即查看',
-				href: `/posts/${newPost.slug || newPost.id}`
-			}
-		});
-	}
-
-	async function startDeleteSubscription() {
-		if (!postDeletedStore || isDeleteSubscriptionActive || !auth.user?.id) return;
-
-		console.log('[PostDeleted] Starting subscription...');
-		isDeleteSubscriptionActive = true;
-
+	async function loadPosts(page: number = currentPage, policy?: 'NetworkOnly') {
 		try {
-			// 訂閱者身分由後端從 WebSocket 認證資訊判定，不再傳 userId
-			await postDeletedStore.listen();
-			console.log('[PostDeleted] Successfully connected');
-		} catch (error) {
-			console.error('[PostDeleted] Failed to connect:', error);
-			isDeleteSubscriptionActive = false;
-		}
-	}
-
-	function handlePostDeleted(postId: string) {
-		console.log('[PostDeleted] Post deleted:', postId);
-
-		// 從列表中移除被刪除的文章
-		const postIdStr = String(postId);
-		const exists = postsData?.edges?.some((edge: any) => String(edge.node.id) === postIdStr);
-
-		if (!exists) return;
-
-		postsData = {
-			...postsData,
-			edges: postsData.edges.filter((edge: any) => String(edge.node.id) !== postIdStr),
-			pageInfo: {
-				...postsData?.pageInfo,
-				totalCount: Math.max(0, (postsData?.pageInfo?.totalCount || 0) - 1)
-			}
-		};
-
-		// 顯示通知
-		notifications.info('有一篇追蹤的文章已被作者刪除');
-	}
-
-	async function loadPosts(page: number = currentPage) {
-		isLoading = true;
-		try {
-			const result = await postsStore.fetch({
-				variables: {
-					page,
-					limit
-				}
-			});
-			postsData = result.data?.followingPosts;
-			currentPage = page;
+			await postsStore.fetch({ variables: { page, limit }, policy });
 		} catch (error) {
 			console.error('Failed to load following posts:', error);
 			notifications.error('載入追蹤動態失敗');
-		} finally {
-			isLoading = false;
 		}
 	}
 
@@ -173,7 +80,7 @@
 		loadPosts(newPage);
 	}
 
-	function formatDate(dateString: string) {
+	function formatDate(dateString: Date | string) {
 		const date = new Date(dateString);
 		return new Intl.DateTimeFormat('zh-TW', {
 			year: 'numeric',
@@ -233,9 +140,9 @@
 				</div>
 			{/each}
 		</div>
-	{:else if postsData?.edges?.length > 0}
+	{:else if postsData && postsData.edges.length > 0}
 		<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-			{#each postsData.edges as { node: post }}
+			{#each postsData.edges as { node: post } (post.id)}
 				<article class="card hover:shadow-lg transition-shadow">
 					<!-- Post Title -->
 					<h2 class="text-xl font-semibold mb-2">
@@ -275,9 +182,9 @@
 									</span>
 								</div>
 							{/if}
-							<span>{post.author?.fullName || post.author?.username}</span>
+							<span>{post.author.username}</span>
 						</div>
-						<time datetime={post.publishedAt || post.createdAt}>
+						<time datetime={(post.publishedAt || post.createdAt).toISOString()}>
 							{formatDate(post.publishedAt || post.createdAt)}
 						</time>
 					</div>

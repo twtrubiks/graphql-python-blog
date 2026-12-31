@@ -19,28 +19,14 @@
 
 	let inputValue = $state('');
 	let showSuggestions = $state(false);
-	let availableTags = $state<Tag[]>([]);
-	let isLoading = $state(true);
 	let inputElement: HTMLInputElement;
 
-	// Fetch available tags on mount
+	// 載入可用的標籤；直接讀 store，快取裡已經有（例如剛看過文章列表）就立刻顯示
 	$effect(() => {
-		loadTags();
+		getAllTagsStore.fetch().catch((error) => console.error('Failed to load tags:', error));
 	});
-
-	async function loadTags() {
-		isLoading = true;
-		try {
-			const result = await getAllTagsStore.fetch();
-			if (result.data?.tags) {
-				availableTags = result.data.tags;
-			}
-		} catch (error) {
-			console.error('Failed to load tags:', error);
-		} finally {
-			isLoading = false;
-		}
-	}
+	let availableTags = $derived<Tag[]>($getAllTagsStore.data?.tags ?? []);
+	let isLoading = $derived($getAllTagsStore.fetching && !$getAllTagsStore.data);
 
 	// Filter suggestions based on input
 	let filteredSuggestions = $derived(

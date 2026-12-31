@@ -10,10 +10,7 @@
 	const publishStore = new PublishPostStore();
 	const unpublishStore = new UnpublishPostStore();
 
-	let currentPage = $state(1);
-	let limit = $state(10);
-	let isLoading = $state(true);
-	let postsData = $state<any>(null);
+	const limit = 10;
 	let publishingPostId = $state<string | null>(null);
 
 	// 狀態篩選: 'all' | 'PUBLISHED' | 'DRAFT'
@@ -21,32 +18,31 @@
 
 	useAuthGuard();
 
-	// 登入後載入文章
-	// untrack 避免 loadPosts 內讀取的 currentPage/limit 等狀態被追蹤，
-	// 否則換頁後 effect 會重跑造成雙重 fetch
+	// 畫面直接讀 store（$postsStore.data）。刪除、發布、取消發布的結果由 Houdini 寫進快取：
+	// - deletePost 的 @PostType_delete 把文章從所有清單移除
+	// - publishPost／unpublishPost 回傳新的 status，清單裡的那一筆自動更新；
+	//   已不符合目前篩選條件的（例如草稿清單裡剛發布的文章）由 ...My_Posts_remove 移除
+	// 所以操作後畫面立刻就對了；之後再向伺服器查一次，只是為了補上頁數與總數
+	let postsData = $derived($postsStore.data?.myPosts ?? null);
+	let isLoading = $derived($postsStore.fetching && !postsData);
+	let currentPage = $derived(postsData?.pageInfo.currentPage ?? 1);
+
+	// 登入後載入文章（untrack：只在登入狀態改變時重跑，篩選與換頁由事件處理函式負責）
 	$effect(() => {
 		if (auth.isAuthenticated) {
-			untrack(() => loadPosts());
+			untrack(() => loadPosts(1));
 		}
 	});
 
-	async function loadPosts(page: number = currentPage) {
-		isLoading = true;
+	async function loadPosts(page: number = currentPage, policy?: 'NetworkOnly') {
 		try {
-			const result = await postsStore.fetch({
-				variables: {
-					page,
-					limit,
-					status: statusFilter === 'all' ? null : statusFilter
-				}
+			await postsStore.fetch({
+				variables: { page, limit, status: statusFilter === 'all' ? null : statusFilter },
+				policy
 			});
-			postsData = result.data?.myPosts;
-			currentPage = page;
 		} catch (error) {
 			console.error('Failed to load posts:', error);
 			notifications.error('載入文章失敗');
-		} finally {
-			isLoading = false;
 		}
 	}
 
@@ -62,7 +58,7 @@
 			const result = await deleteStore.mutate({ id: postId });
 			if (result.data?.deletePost?.success) {
 				notifications.success('文章已刪除');
-				loadPosts();
+				loadPosts(currentPage, 'NetworkOnly');
 			} else {
 				notifications.error(result.data?.deletePost?.message || '刪除失敗');
 			}
@@ -77,7 +73,7 @@
 			const result = await publishStore.mutate({ id: postId });
 			if (result.data?.publishPost) {
 				notifications.success(`「${postTitle}」已發布`);
-				loadPosts();
+				loadPosts(currentPage, 'NetworkOnly');
 			} else {
 				notifications.error('發布失敗');
 			}
@@ -94,7 +90,7 @@
 			const result = await unpublishStore.mutate({ id: postId });
 			if (result.data?.unpublishPost) {
 				notifications.success(`「${postTitle}」已取消發布`);
-				loadPosts();
+				loadPosts(currentPage, 'NetworkOnly');
 			} else {
 				notifications.error('取消發布失敗');
 			}
@@ -105,7 +101,7 @@
 		}
 	}
 
-	function formatDate(dateString: string) {
+	function formatDate(dateString: Date | string) {
 		const date = new Date(dateString);
 		return new Intl.DateTimeFormat('zh-TW', {
 			year: 'numeric',
@@ -179,9 +175,9 @@
 				</div>
 			{/each}
 		</div>
-	{:else if postsData?.edges?.length > 0}
+	{:else if postsData && postsData.edges.length > 0}
 		<div class="space-y-4">
-			{#each postsData.edges as { node: post }}
+			{#each postsData.edges as { node: post } (post.id)}
 				<article class="card hover:shadow-md transition-shadow">
 					<div class="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
 						<div class="flex-1">
@@ -223,12 +219,12 @@
 
 							<!-- Meta 資訊 -->
 							<div class="flex items-center gap-4 text-sm text-gray-500">
-								<time datetime={post.createdAt}>
+								<time datetime={post.createdAt.toISOString()}>
 									建立於 {formatDate(post.createdAt)}
 								</time>
 								{#if post.publishedAt}
 									<span>·</span>
-									<time datetime={post.publishedAt}>
+									<time datetime={post.publishedAt.toISOString()}>
 										發布於 {formatDate(post.publishedAt)}
 									</time>
 								{/if}

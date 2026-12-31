@@ -5,5 +5,7 @@ mutation UnpublishPost($id: ID!) {
     slug
     status
     publishedAt
+    # 取消發布後就不是已發布了：從「只列已發布」的清單移除
+    ...My_Posts_remove @when(status: "PUBLISHED")
   }
 }

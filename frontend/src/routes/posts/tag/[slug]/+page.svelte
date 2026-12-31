@@ -5,40 +5,24 @@
 
 	const store = new GetPostsByTagStore();
 
-	let currentPage = $state(1);
-	let limit = $state(10);
-	let isLoading = $state(false);
-	let postsData = $state<any>(null);
+	const limit = 10;
 
-	// 從 URL 取得 tag slug
+	// 標籤與頁碼都從網址讀
 	let tagSlug = $derived(page.params.slug);
+	let currentPage = $derived(parseInt(page.url.searchParams.get('page') || '1'));
 
-	// 當 tagSlug 或頁碼變化時重新載入
+	// 標籤或頁碼變化時發出查詢；畫面直接讀 store，快取更新時列表跟著變
 	$effect(() => {
-		const urlPage = parseInt(page.url.searchParams.get('page') || '1');
-		currentPage = urlPage;
-		loadPosts();
+		if (!tagSlug) return;
+		store
+			.fetch({ variables: { tagSlug, page: currentPage, limit } })
+			.catch((error) => console.error('Failed to load posts by tag:', error));
 	});
 
-	async function loadPosts() {
-		if (!tagSlug) return;
-
-		isLoading = true;
-		try {
-			const result = await store.fetch({
-				variables: {
-					tagSlug: tagSlug,
-					page: currentPage,
-					limit: limit
-				}
-			});
-			postsData = result.data?.postsByTag;
-		} catch (error) {
-			console.error('Failed to load posts by tag:', error);
-		} finally {
-			isLoading = false;
-		}
-	}
+	// 換到另一個標籤後、新資料回來之前，store 裡還是上一個標籤的文章，不要顯示
+	let isCurrent = $derived($store.variables?.tagSlug === tagSlug);
+	let postsData = $derived(isCurrent ? $store.data?.postsByTag ?? null : null);
+	let isLoading = $derived(!postsData && (!isCurrent || $store.fetching));
 
 	async function handlePageChange(newPage: number) {
 		const url = new URL(page.url);
@@ -46,7 +30,7 @@
 		await goto(url.toString(), { keepFocus: true, replaceState: false });
 	}
 
-	function formatDate(dateString: string) {
+	function formatDate(dateString: Date | string) {
 		const date = new Date(dateString);
 		return new Intl.DateTimeFormat('zh-TW', {
 			year: 'numeric',
@@ -101,9 +85,9 @@
 				</div>
 			{/each}
 		</div>
-	{:else if postsData?.edges?.length > 0}
+	{:else if postsData && postsData.edges.length > 0}
 		<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-			{#each postsData.edges as { node: post }}
+			{#each postsData.edges as { node: post } (post.id)}
 				<article class="card hover:shadow-lg transition-shadow">
 					<h2 class="text-xl font-semibold mb-2">
 						<a href="/posts/{post.slug || post.id}" class="hover:text-primary-600 transition-colors">
@@ -144,7 +128,7 @@
 							{/if}
 							<span>{post.author.username}</span>
 						</div>
-						<time datetime={post.publishedAt || post.createdAt}>
+						<time datetime={(post.publishedAt || post.createdAt).toISOString()}>
 							{formatDate(post.publishedAt || post.createdAt)}
 						</time>
 					</div>

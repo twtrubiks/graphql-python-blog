@@ -1,6 +1,8 @@
 subscription CommentAdded($postId: ID!) {
   commentAdded(postId: $postId) {
     ...CommentInfo @mask_disable
+    # 別人的新留言直接放進這篇文章的留言清單
+    ...Post_Comments_insert @parentID(value: $postId)
     post {
       id
       totalComments

@@ -3,7 +3,7 @@
 	interface Author {
 		id: string;
 		username: string;
-		avatarUrl: string | null;
+		avatarUrl?: string | null;
 	}
 
 	interface Tag {
@@ -13,11 +13,11 @@
 	}
 
 	interface Props {
-		postId: number;
+		postId: string;
 		title: string;
 		slug: string;
 		excerpt: string;
-		createdAt: string;
+		createdAt: Date | string;
 		author: Author;
 		tags?: Tag[];
 		totalComments: number;
@@ -28,7 +28,7 @@
 	let { postId, title, slug, excerpt, createdAt, author, tags = [], totalComments, likesCount, searchQuery = '' }: Props = $props();
 
 
-	function formatDate(dateString: string) {
+	function formatDate(dateString: Date | string) {
 		const date = new Date(dateString);
 		return new Intl.DateTimeFormat('zh-TW', {
 			year: 'numeric',
@@ -89,7 +89,7 @@
 				{author.username}
 			</a>
 		</div>
-		<time datetime={createdAt}>
+		<time datetime={new Date(createdAt).toISOString()}>
 			{formatDate(createdAt)}
 		</time>
 	</div>

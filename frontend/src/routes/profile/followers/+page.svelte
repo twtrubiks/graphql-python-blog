@@ -7,31 +7,22 @@
 
 	const followersStore = new GetMyFollowersStore();
 
-	let isLoading = $state(true);
-	let userData = $state<any>(null);
 	let activeTab = $state<'followers' | 'following'>('followers');
 
 	useAuthGuard();
 
-	// 登入後載入追蹤資料
+	// 登入後載入追蹤資料。畫面直接讀 store：追蹤／取消追蹤後快取更新，卡片上的數字跟著變
 	$effect(() => {
 		if (auth.isAuthenticated) {
-			loadFollowData();
+			followersStore.fetch().catch((error) => {
+				console.error('Failed to load follow data:', error);
+				notifications.error('載入追蹤資料失敗');
+			});
 		}
 	});
 
-	async function loadFollowData() {
-		isLoading = true;
-		try {
-			const result = await followersStore.fetch();
-			userData = result.data?.me;
-		} catch (error) {
-			console.error('Failed to load follow data:', error);
-			notifications.error('載入追蹤資料失敗');
-		} finally {
-			isLoading = false;
-		}
-	}
+	let userData = $derived($followersStore.data?.me ?? null);
+	let isLoading = $derived(!userData && $followersStore.fetching);
 
 	// 當前顯示的用戶列表
 	let displayUsers = $derived(

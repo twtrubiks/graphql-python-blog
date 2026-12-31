@@ -2,7 +2,7 @@ query SearchContent($term: String!) {
   search(term: $term) {
     __typename
     ... on PostType {
-      postId: id
+      id
       title
       slug
       excerpt
@@ -21,7 +21,7 @@ query SearchContent($term: String!) {
       likesCount
     }
     ... on UserType {
-      userId: id
+      id
       username
       fullName
       bio

@@ -242,7 +242,8 @@ function createAuthStore() {
 			isLoading = true;
 			try {
 				const getMeStore = new GetMeStore();
-				const result = await getMeStore.fetch();
+				// 確認登入狀態要問伺服器，不讀快取
+				const result = await getMeStore.fetch({ policy: 'NetworkOnly' });
 
 				if (result.data?.me) {
 					const serverUser = result.data.me;

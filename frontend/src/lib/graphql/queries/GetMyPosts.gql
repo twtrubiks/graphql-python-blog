@@ -1,5 +1,5 @@
 query GetMyPosts($page: Int = 1, $limit: Int = 10, $status: PostStatus) {
-  myPosts(page: $page, limit: $limit, status: $status) {
+  myPosts(page: $page, limit: $limit, status: $status) @list(name: "My_Posts") {
     edges {
       node {
         ...PostCard @mask_disable

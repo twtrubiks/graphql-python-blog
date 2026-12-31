@@ -12,111 +12,72 @@
 	const taggedPostsStore = new GetPostsByTagsStore();
 	const allTagsStore = new GetAllTagsStore();
 
-	let currentPage = $state(1);
-	let limit = $state(10);
-	let isLoading = $state(false);
-
+	// 輸入框與標籤選取的暫存狀態（送出後寫進網址）
 	let searchQuery = $state('');
-
-	// 標籤篩選狀態
 	let selectedTags = $state<string[]>([]);
 	let requireAll = $state(false);
 
-	// 所有可用標籤（從 GetAllTags 查詢取得）
-	let availableTags = $state<Array<{ id: string; name: string; slug: string }>>([]);
-
-	let postsData = $state<any>(null);
-
-	// 載入所有標籤
-	$effect(() => {
-		loadAllTags();
+	// 網址是唯一的狀態來源：頁碼、標籤、搜尋字都從網址讀
+	let filters = $derived.by(() => {
+		const params = page.url.searchParams;
+		const tags = params.get('tags');
+		return {
+			page: parseInt(params.get('page') || '1'),
+			limit: parseInt(params.get('limit') || '10'),
+			tags: tags ? tags.split(',').filter(Boolean) : [],
+			requireAll: params.get('requireAll') === 'true',
+			search: params.get('search') || ''
+		};
 	});
+	let currentPage = $derived(filters.page);
+	// 有選標籤時用 postsByTags，否則用 posts（兩個查詢、兩個 store）
+	let useTagQuery = $derived(filters.tags.length > 0);
 
-	async function loadAllTags() {
-		try {
-			const result = await allTagsStore.fetch();
-			if (result.data?.tags) {
-				availableTags = result.data.tags;
-			}
-		} catch (error) {
-			console.error('Failed to load tags:', error);
-		}
-	}
-
-	// 追蹤上一次的 URL，避免重複載入
-	let lastUrl = $state('');
-
+	// 所有可用標籤
 	$effect(() => {
-		// 只依賴 page.url.href
-		const currentUrl = page.url.href;
+		allTagsStore.fetch().catch((error) => console.error('Failed to load tags:', error));
+	});
+	let availableTags = $derived($allTagsStore.data?.tags ?? []);
 
-		// 避免重複處理相同的 URL
-		if (currentUrl === lastUrl) return;
-
-		// 從 URL 讀取篩選狀態
-		const urlPage = parseInt(page.url.searchParams.get('page') || '1');
-		const urlLimit = parseInt(page.url.searchParams.get('limit') || '10');
-		const urlTags = page.url.searchParams.get('tags');
-		const urlRequireAll = page.url.searchParams.get('requireAll') === 'true';
-		const urlSearch = page.url.searchParams.get('search') || '';
-
-		// 使用 untrack 避免循環依賴
+	// 網址改變時：把篩選條件帶回輸入框，並發出查詢。
+	// 畫面直接讀 store；其他頁面按讚、留言、刪除文章後快取更新，這裡的列表會跟著變
+	$effect(() => {
+		const current = filters;
 		untrack(() => {
-			lastUrl = currentUrl;
-			currentPage = urlPage;
-			limit = urlLimit;
-			selectedTags = urlTags ? urlTags.split(',').filter(Boolean) : [];
-			requireAll = urlRequireAll;
-			searchQuery = urlSearch;
+			selectedTags = current.tags;
+			requireAll = current.requireAll;
+			searchQuery = current.search;
+			loadPosts();
 		});
-
-		loadPosts(urlTags ? urlTags.split(',').filter(Boolean) : [], urlRequireAll, urlPage, urlLimit, urlSearch);
 	});
 
-	async function loadPosts(
-		tags: string[] = selectedTags,
-		reqAll: boolean = requireAll,
-		pg: number = currentPage,
-		lim: number = limit,
-		search: string = searchQuery,
-		policy?: 'NetworkOnly'
-	) {
-		isLoading = true;
+	async function loadPosts(policy?: 'NetworkOnly') {
+		const { tags, requireAll: reqAll, page: pg, limit, search } = filters;
 		try {
-			let result;
-
 			if (tags.length > 0) {
-				// 使用標籤篩選查詢
-				result = await taggedPostsStore.fetch({
-					variables: {
-						tagSlugs: tags,
-						requireAll: reqAll,
-						page: pg,
-						limit: lim
-					},
+				await taggedPostsStore.fetch({
+					variables: { tagSlugs: tags, requireAll: reqAll, page: pg, limit },
 					policy
 				});
-				postsData = result.data?.postsByTags;
 			} else {
-				// 使用一般文章查詢
-				result = await postsStore.fetch({
-					variables: {
-						page: pg,
-						limit: lim,
-						search: search || null
-					},
+				await postsStore.fetch({
+					variables: { page: pg, limit, search: search || null },
 					policy
 				});
-				postsData = result.data?.posts;
 			}
 			// 列表已重新載入，清除「有新文章」提示
 			postFeed.clear();
 		} catch (error) {
 			console.error('Failed to load posts:', error);
-		} finally {
-			isLoading = false;
 		}
 	}
+
+	let postsData = $derived(
+		useTagQuery ? $taggedPostsStore.data?.postsByTags ?? null : $postsStore.data?.posts ?? null
+	);
+	let isFetching = $derived(useTagQuery ? $taggedPostsStore.fetching : $postsStore.fetching);
+	// 快取裡已經有資料時不顯示骨架
+	let isLoading = $derived(isFetching && !postsData);
 
 	// 更新 URL 參數
 	async function updateURL() {
@@ -179,7 +140,6 @@
 		// 清除標籤篩選（搜尋和標籤篩選互斥）
 		selectedTags = [];
 		requireAll = false;
-		currentPage = 1;
 		await updateURL();
 	}
 
@@ -190,7 +150,7 @@
 		}
 	}
 
-	function formatDate(dateString: string) {
+	function formatDate(dateString: Date | string) {
 		const date = new Date(dateString);
 		return new Intl.DateTimeFormat('zh-TW', {
 			year: 'numeric',
@@ -256,11 +216,8 @@
 		</div>
 	{/if}
 
-	<!-- 有新文章提示條（新文章不在 Houdini 快取內，需強制走網路） -->
-	<NewPostsBanner
-		count={postFeed.pendingCount}
-		onRefresh={() => loadPosts(selectedTags, requireAll, currentPage, limit, searchQuery, 'NetworkOnly')}
-	/>
+	<!-- 有新文章提示條：重新向伺服器查詢，結果寫進快取後列表自動更新 -->
+	<NewPostsBanner count={postFeed.pendingCount} onRefresh={() => loadPosts('NetworkOnly')} />
 
 	<!-- Posts Grid -->
 	{#if isLoading}
@@ -277,9 +234,9 @@
 				</div>
 			{/each}
 		</div>
-	{:else if postsData?.edges?.length > 0}
+	{:else if postsData && postsData.edges.length > 0}
 		<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-			{#each postsData.edges as { node: post }}
+			{#each postsData.edges as { node: post } (post.id)}
 				<article class="card hover:shadow-lg transition-shadow">
 					<!-- Post Status Badge -->
 					{#if post.status === 'DRAFT'}
@@ -303,7 +260,7 @@
 					</p>
 
 					<!-- Post Tags -->
-					{#if post.tags?.length > 0}
+					{#if post.tags.length > 0}
 						<div class="flex flex-wrap gap-2 mb-4">
 							{#each post.tags as tag}
 								<a
@@ -333,7 +290,7 @@
 							{/if}
 							<span>{post.author.username}</span>
 						</div>
-						<time datetime={post.publishedAt || post.createdAt}>
+						<time datetime={(post.publishedAt || post.createdAt).toISOString()}>
 							{formatDate(post.publishedAt || post.createdAt)}
 						</time>
 					</div>

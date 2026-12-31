@@ -1,8 +1,6 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
-	import { FollowUserStore, UnfollowUserStore } from '$houdini';
 	import { auth } from '$lib/stores/auth.svelte';
-	import { notifications } from '$lib/stores/notifications.svelte';
+	import { toggleFollow } from '$lib/utils/follow';
 	import { userStatusStore } from '$lib/stores/userStatus.svelte';
 
 	interface Props {
@@ -27,19 +25,9 @@
 		isFollowedByMe = false
 	}: Props = $props();
 
-	// 本地狀態管理
-	let localFollowersCount = $state(followersCount);
-	let localIsFollowedByMe = $state(isFollowedByMe);
+	// followersCount、isFollowedByMe 來自 Houdini 快取：追蹤／取消追蹤的結果寫進快取後，
+	// 父層的 store 會帶著新的值重新傳進來，這裡不需要自己記一份
 	let isFollowing = $state(false);
-
-	// 當 props 變化時更新本地狀態
-	$effect(() => {
-		localFollowersCount = followersCount;
-		localIsFollowedByMe = isFollowedByMe;
-	});
-
-	const followStore = new FollowUserStore();
-	const unfollowStore = new UnfollowUserStore();
 
 	// 判斷是否為當前登入用戶
 	let isCurrentUser = $derived(auth.user?.id === userId);
@@ -48,38 +36,9 @@
 	let isOnline = $derived(userStatusStore.getStatus(userId) === 'ONLINE');
 
 	async function handleFollow() {
-		if (!auth.isAuthenticated) {
-			notifications.warning('請先登入才能追蹤用戶', { duration: 3000 });
-			await goto('/login');
-			return;
-		}
-
 		isFollowing = true;
 		try {
-			if (localIsFollowedByMe) {
-				// 取消追蹤
-				const result = await unfollowStore.mutate({ userId });
-				if (result.data?.unfollowUser?.success) {
-					localIsFollowedByMe = false;
-					localFollowersCount -= 1;
-					notifications.success('已取消追蹤');
-				} else {
-					notifications.error(result.data?.unfollowUser?.message || '取消追蹤失敗');
-				}
-			} else {
-				// 追蹤
-				const result = await followStore.mutate({ userId });
-				if (result.data?.followUser?.success) {
-					localIsFollowedByMe = true;
-					localFollowersCount += 1;
-					notifications.success('追蹤成功');
-				} else {
-					notifications.error(result.data?.followUser?.message || '追蹤失敗');
-				}
-			}
-		} catch (err) {
-			console.error('Follow toggle failed:', err);
-			notifications.error('操作失敗，請稍後再試');
+			await toggleFollow({ id: userId, followersCount, isFollowedByMe });
 		} finally {
 			isFollowing = false;
 		}
@@ -129,13 +88,13 @@
 					<button
 						onclick={handleFollow}
 						disabled={isFollowing}
-						class="px-4 py-1.5 text-sm font-medium rounded-full transition-colors {localIsFollowedByMe
+						class="px-4 py-1.5 text-sm font-medium rounded-full transition-colors {isFollowedByMe
 							? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
 							: 'bg-primary-600 text-white hover:bg-primary-700'}"
 					>
 						{#if isFollowing}
 							<span class="inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin"></span>
-						{:else if localIsFollowedByMe}
+						{:else if isFollowedByMe}
 							追蹤中
 						{:else}
 							追蹤
@@ -154,7 +113,7 @@
 			<!-- Stats -->
 			<div class="mt-3 flex items-center gap-4 text-sm text-gray-500">
 				<span>
-					<strong class="text-gray-900">{localFollowersCount}</strong> 追蹤者
+					<strong class="text-gray-900">{followersCount}</strong> 追蹤者
 				</span>
 				<span>
 					<strong class="text-gray-900">{followingCount}</strong> 追蹤中

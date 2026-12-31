@@ -28,12 +28,12 @@ const config = {
     // 此檔會被打包進前後端 bundle，於各自環境求值
     url: typeof window !== 'undefined' ? browserEndpoint : serverEndpoint,
 
-    // 預設每次都向伺服器查詢，不讀快取。
-    // 這個專案的頁面是「fetch 之後把結果放進自己的 $state」，沒有訂閱 Houdini 的 store，
-    // 所以快取更新了畫面也不會跟著變；預設的 CacheOrNetwork 反而讓頁面讀到舊資料：
-    // 刪除文章後回到列表還看得到它、自己剛留的言離開再回來就不見。
-    // 快取仍然保留，mutation 與訂閱回傳的資料會寫進去。
-    defaultCachePolicy: 'NetworkOnly',
+    // 先顯示快取裡的資料，同時向伺服器查詢最新的。
+    // 頁面直接讀 Houdini 的 store（$store.data），store 訂閱著快取：
+    // 伺服器的回應、mutation 的結果、訂閱事件寫進快取後，畫面就會自動更新。
+    // 換頁時先看到上次的內容（不必等），幾百毫秒後換成最新的。
+    // 預設的 CacheOrNetwork 快取裡有資料就不查伺服器，別人的新文章、新留言會看不到
+    defaultCachePolicy: 'CacheAndNetwork',
 
     // v2 新格式：將 schema 相關配置集中到 watchSchema
     watchSchema: {
@@ -58,23 +58,8 @@ const config = {
             marshal: (val) => val.toISOString(),
             unmarshal: (val) => new Date(val)
         }
-    },
-
-    // 配置類型的 key 欄位，避免 Union Type 中的 id 類型衝突
-    types: {
-        // 禁用 SearchResult union 的自動 key 添加
-        SearchResult: {
-            keys: []
-        },
-        // 使用 slug 作為 PostType 的 key（在搜尋結果中）
-        PostType: {
-            keys: ['slug']
-        },
-        // 使用 username 作為 UserType 的 key（在搜尋結果中）
-        UserType: {
-            keys: ['username']
-        }
     }
+
 }
 
 export default config

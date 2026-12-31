@@ -4,10 +4,16 @@ mutation FollowUser($userId: ID!) {
     message
     follow {
       id
+      # 回傳雙方最新的數字，快取裡的這兩個用戶會自動更新，
+      # 顯示他們的頁面（個人頁、文章作者區塊、用戶卡片）不必各自改變數
       followed {
         id
         followersCount
         isFollowedByMe
+      }
+      follower {
+        id
+        followingCount
       }
     }
   }

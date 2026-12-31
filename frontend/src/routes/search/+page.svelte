@@ -2,73 +2,47 @@
 	import { SearchContentStore } from '$houdini';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
+	import { untrack } from 'svelte';
 	import PostCard from '$lib/components/PostCard.svelte';
 	import UserCard from '$lib/components/UserCard.svelte';
 
 	const searchStore = new SearchContentStore();
 
 	let searchTerm = $state('');
-	let isLoading = $state(false);
-	let searchResults = $state<any[]>([]);
-	let hasSearched = $state(false);
 	let error = $state<string | null>(null);
 
-	// 追蹤上一次的 URL，避免重複處理
-	let lastUrl = $state('');
+	// 網址上的搜尋詞（唯一的資料來源：搜尋、上一頁、從導覽列點進來都看它）
+	let query = $derived(page.url.searchParams.get('q')?.trim() ?? '');
+	let hasSearched = $derived(query !== '');
 
-	// 區分文章與用戶結果
-	let postResults = $derived(
-		searchResults.filter(r => r.__typename === 'PostType')
-	);
+	// 畫面直接讀 store。store 會記得這份結果是用哪個搜尋詞查的（variables），
+	// 連續搜尋 a、b 時只顯示與網址相符的那一份，不必自己替請求編號；
+	// 在搜尋結果的用戶卡片上追蹤／取消追蹤，快取更新後卡片上的數字也會跟著變
+	let isCurrent = $derived($searchStore.variables?.term === query);
+	let searchResults = $derived(hasSearched && isCurrent ? $searchStore.data?.search ?? [] : []);
+	let isLoading = $derived(hasSearched && !error && (!isCurrent || ($searchStore.fetching && !$searchStore.data)));
 
-	let userResults = $derived(
-		searchResults.filter(r => r.__typename === 'UserType')
-	);
+	// 區分文章與用戶結果（union：用 __typename 判斷是哪一種）
+	let postResults = $derived(searchResults.filter((r) => r.__typename === 'PostType'));
+	let userResults = $derived(searchResults.filter((r) => r.__typename === 'UserType'));
 
-	// 從 URL 讀取搜尋詞
+	// 網址的搜尋詞改變時查詢
 	$effect(() => {
-		const currentUrl = page.url.href;
-
-		// 避免重複處理相同的 URL
-		if (currentUrl === lastUrl) return;
-		lastUrl = currentUrl;
-
-		// 網址是唯一的資料來源：搜尋、上一頁、從導覽列點進來都走這裡
-		const q = page.url.searchParams.get('q')?.trim() ?? '';
-		searchTerm = q;
-		if (q) {
-			performSearch(q);
-		} else {
-			// 回到沒有 q 的網址（例如按上一頁）時清掉上一次的結果
-			latestRequest++;
-			searchResults = [];
-			hasSearched = false;
-			isLoading = false;
-			error = null;
-		}
+		const q = query;
+		untrack(() => {
+			searchTerm = q;
+			if (q) performSearch(q);
+			else error = null;
+		});
 	});
 
-	// 每次查詢的序號；回應回來時如果已經不是最新的查詢就丟掉，
-	// 否則連續搜尋 a、b 而 a 比較晚回來時，畫面會顯示 a 的結果、輸入框卻是 b
-	let latestRequest = 0;
-
 	async function performSearch(term: string) {
-		const request = ++latestRequest;
-		isLoading = true;
-		hasSearched = true;
 		error = null;
-
 		try {
-			const result = await searchStore.fetch({ variables: { term } });
-			if (request !== latestRequest) return;
-			searchResults = result.data?.search || [];
+			await searchStore.fetch({ variables: { term } });
 		} catch (err) {
-			if (request !== latestRequest) return;
 			console.error('Search failed:', err);
-			error = '搜尋時發生錯誤，請稍後再試';
-			searchResults = [];
-		} finally {
-			if (request === latestRequest) isLoading = false;
+			if (term === query) error = '搜尋時發生錯誤，請稍後再試';
 		}
 	}
 
@@ -200,7 +174,7 @@
 					<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
 						{#each postResults as post}
 							<PostCard
-								postId={post.postId}
+								postId={post.id}
 								title={post.title}
 								slug={post.slug}
 								excerpt={post.excerpt}
@@ -227,7 +201,7 @@
 					<div class="grid grid-cols-1 md:grid-cols-2 gap-6">
 						{#each userResults as user}
 							<UserCard
-								userId={user.userId}
+								userId={user.id}
 								username={user.username}
 								fullName={user.fullName}
 								bio={user.bio}

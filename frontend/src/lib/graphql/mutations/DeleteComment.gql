@@ -2,5 +2,13 @@ mutation DeleteComment($commentId: ID!) {
   deleteComment(commentId: $commentId) {
     success
     message
+    # @Comment_delete：把這則留言從快取刪掉，所有清單裡的它也會一起消失
+    deletedId @Comment_delete
+    # 文章的留言數隨回應更新。放在 deletedId 旁邊而不是留言底下：
+    # 留言從快取移除之後，掛在它底下的資料就讀不到了
+    post {
+      id
+      totalComments
+    }
   }
 }

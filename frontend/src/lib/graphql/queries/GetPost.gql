@@ -15,7 +15,9 @@ query GetPost($id: ID, $slug: String) {
     tags {
       ...TagInfo @mask_disable
     }
-    comments(limit: 50) {
+    # @paginate：Houdini 產生 loadNextPage()，下一頁會接在快取裡的同一份清單後面。
+    # 清單取名 Post_Comments，mutation 與訂閱可以用 ...Post_Comments_insert 把新留言放進來
+    comments(limit: 50) @paginate(name: "Post_Comments") {
       ...CommentInfo @mask_disable
     }
     totalComments

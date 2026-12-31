@@ -1,5 +1,5 @@
 query GetFollowingPosts($page: Int = 1, $limit: Int = 10) {
-  followingPosts(page: $page, limit: $limit) {
+  followingPosts(page: $page, limit: $limit) @list(name: "Following_Posts") {
     edges {
       node {
         ...PostCard @mask_disable

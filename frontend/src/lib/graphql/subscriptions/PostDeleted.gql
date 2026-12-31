@@ -1,3 +1,4 @@
 subscription PostDeleted {
-  postDeleted
+  # 追蹤的作者刪除文章：把它從快取刪掉，所有清單裡的它也會一起消失
+  postDeleted @PostType_delete
 }

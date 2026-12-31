@@ -1,7 +1,13 @@
 subscription CommentDeleted($postId: ID!) {
   commentDeleted(postId: $postId) {
-    commentId
+    # 把被刪除的留言從快取（以及留言清單）移除
+    commentId @Comment_delete
     postId
     totalComments
+    # 文章的留言數隨事件更新
+    post {
+      id
+      totalComments
+    }
   }
 }

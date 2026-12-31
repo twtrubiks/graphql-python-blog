@@ -14,5 +14,7 @@ subscription FollowedUserPosted {
     tags {
       ...TagInfo @mask_disable
     }
+    # 追蹤動態頁開著時，新文章直接出現在清單最上面
+    ...Following_Posts_insert @prepend
   }
 }

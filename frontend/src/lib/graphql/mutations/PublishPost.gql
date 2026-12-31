@@ -5,5 +5,7 @@ mutation PublishPost($id: ID!) {
     slug
     status
     publishedAt
+    # 發布後就不是草稿了：從「只列草稿」的清單（myPosts(status: DRAFT)）移除
+    ...My_Posts_remove @when(status: "DRAFT")
   }
 }

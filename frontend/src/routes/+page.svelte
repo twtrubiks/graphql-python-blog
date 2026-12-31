@@ -4,50 +4,31 @@
 	import NewPostsBanner from '$lib/components/NewPostsBanner.svelte';
 	import { postFeed } from '$lib/stores/postFeed.svelte';
 
-	// 建立 Houdini stores
 	const postsStore = new GetPostsStore();
 
-	// Svelte 5: 使用 $state rune
-	let isLoading = $state(true);
-	let postsData = $state<any>(null);
+	// 首頁顯示 6 篇精選文章
+	const variables = { page: 1, limit: 6 };
 
-	// 載入文章資料
+	// 發出查詢；畫面直接讀 $postsStore（Houdini 的 store）。
+	// 預設的快取策略是 CacheAndNetwork：先顯示快取裡的內容，伺服器回應後自動換成最新的。
+	// 其他頁面按讚、留言、刪除文章後快取會更新，回到首頁時數字已經是新的
 	$effect(() => {
 		loadPosts();
 	});
 
 	async function loadPosts(policy?: 'NetworkOnly') {
-		isLoading = true;
 		try {
-			const result = await postsStore.fetch({
-				variables: {
-					page: 1,
-					limit: 6 // 首頁顯示 6 篇精選文章
-				},
-				policy
-			});
-			postsData = result.data?.posts;
+			await postsStore.fetch({ variables, policy });
 			// 列表已重新載入，清除「有新文章」提示
 			postFeed.clear();
 		} catch (error) {
 			console.error('Failed to load posts:', error);
-		} finally {
-			isLoading = false;
 		}
 	}
 
-	// Svelte 5: 使用 $derived 處理衍生狀態
-	let featuredPosts = $derived(
-		postsData?.edges?.map((edge: any) => ({
-			id: edge.node.id,
-			title: edge.node.title,
-			slug: edge.node.slug,
-			excerpt: edge.node.excerpt || '',
-			author: edge.node.author?.username || '未知作者',
-			totalComments: edge.node.totalComments || 0,
-			likesCount: edge.node.likesCount || 0
-		})) || []
-	);
+	let featuredPosts = $derived($postsStore.data?.posts.edges.map((edge) => edge.node) ?? []);
+	// 快取裡已經有資料時不顯示骨架，直接顯示內容
+	let isLoading = $derived($postsStore.fetching && !$postsStore.data);
 </script>
 
 <svelte:head>
@@ -78,7 +59,7 @@
 	<section>
 		<h2 class="text-3xl font-bold mb-6">精選文章</h2>
 
-		<!-- 有新文章提示條（新文章不在 Houdini 快取內，需強制走網路） -->
+		<!-- 有新文章提示條：重新向伺服器查詢，結果寫進快取後列表自動更新 -->
 		<NewPostsBanner count={postFeed.pendingCount} onRefresh={() => loadPosts('NetworkOnly')} />
 
 		{#if isLoading}
@@ -93,7 +74,7 @@
 			</div>
 		{:else if featuredPosts.length > 0}
 			<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-				{#each featuredPosts as post}
+				{#each featuredPosts as post (post.id)}
 					<article class="card hover:shadow-lg transition-shadow">
 						<h3 class="text-xl font-semibold mb-2">
 							<a href="/posts/{post.slug || post.id}" class="hover:text-primary-600 transition-colors">
@@ -103,7 +84,7 @@
 						<p class="text-gray-600 mb-3">{post.excerpt}</p>
 						<div class="flex items-center justify-between text-sm text-gray-500">
 							<div class="flex items-center gap-4">
-								<span>作者：{post.author}</span>
+								<span>作者：{post.author.username}</span>
 								<span>💬 {post.totalComments}</span>
 								<span>👍 {post.likesCount}</span>
 							</div>

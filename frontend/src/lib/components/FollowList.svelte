@@ -13,39 +13,26 @@
 
 	const followersStore = new GetUserFollowersStore();
 
-	let isLoading = $state(true);
-	let userData = $state<any>(null);
 	let activeTab = $state<'followers' | 'following'>(initialTab);
-	let notFound = $state(false);
 
 	// 同步 initialTab 變化（當路由切換時）
 	$effect(() => {
 		activeTab = initialTab;
 	});
 
-	// 載入用戶追蹤資料
+	// 載入用戶追蹤資料。畫面直接讀 store：追蹤／取消追蹤後快取更新，卡片上的數字跟著變
 	$effect(() => {
-		loadFollowData();
-	});
-
-	async function loadFollowData() {
-		isLoading = true;
-		notFound = false;
-		try {
-			const result = await followersStore.fetch({
-				variables: { username }
-			});
-			userData = result.data?.user;
-			if (!userData) {
-				notFound = true;
-			}
-		} catch (error) {
+		followersStore.fetch({ variables: { username } }).catch((error) => {
 			console.error('Failed to load follow data:', error);
 			notifications.error('載入追蹤資料失敗');
-		} finally {
-			isLoading = false;
-		}
-	}
+		});
+	});
+
+	// username 換了之後、新資料回來之前，store 裡還是上一位用戶的資料，不要顯示
+	let isCurrent = $derived($followersStore.variables?.username === username);
+	let userData = $derived(isCurrent ? $followersStore.data?.user ?? null : null);
+	let isLoading = $derived(!userData && (!isCurrent || $followersStore.fetching));
+	let notFound = $derived(isCurrent && !$followersStore.fetching && !userData);
 
 	// 切換標籤時更新 URL（使用 replaceState 不留歷史記錄）
 	function switchTab(tab: 'followers' | 'following') {

@@ -2,5 +2,7 @@ mutation DeletePost($id: ID!) {
   deletePost(id: $id) {
     success
     message
+    # @PostType_delete：把這篇文章從快取刪掉，首頁、列表、我的文章等所有清單裡的它也會一起消失
+    deletedId @PostType_delete
   }
 }
