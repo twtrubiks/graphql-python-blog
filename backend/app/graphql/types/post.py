@@ -178,8 +178,29 @@ class PostType:
         return await LikeService.is_post_liked_by_user(session, self.id, user_id)
     
     @classmethod
+    def from_columns(cls, post):
+        """
+        只用文章自己的欄位建立 PostType，不碰 author、tags 等關聯。
+
+        關聯沒有預載入時使用：async 環境下讀取未載入的關聯會觸發延遲載入而出錯，
+        改由 author、tags 的 resolver 透過 DataLoader 載入。
+        """
+        return cls(
+            id=post.id,
+            title=post.title,
+            slug=post.slug,
+            content=post.content,
+            _excerpt=post.excerpt,
+            status=PostStatus(post.status),
+            author_id=post.author_id,
+            created_at=post.created_at,
+            updated_at=post.updated_at,
+            published_at=post.published_at
+        )
+
+    @classmethod
     def from_orm(cls, post):
-        """Create PostType from ORM model"""
+        """Create PostType from ORM model（author 與 tags 必須已經預載入）"""
         return cls(
             id=post.id,
             title=post.title,
