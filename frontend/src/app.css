@@ -17,6 +17,15 @@
 }
 
 @layer base {
+  /* Tailwind 4 的邊框預設是文字顏色（currentColor），只寫 border-b 會變成黑線；改回 v3 的淺灰色 */
+  *,
+  ::before,
+  ::after,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentColor);
+  }
+
   html {
     @apply scroll-smooth;
   }

@@ -39,7 +39,7 @@
 <div class="space-y-12">
 	<!-- Hero Section -->
 	<section class="text-center py-12">
-		<h1 class="text-5xl font-bold mb-4 bg-gradient-to-r from-primary-600 to-primary-800 bg-clip-text text-transparent">
+		<h1 class="text-5xl leading-tight font-bold mb-4 bg-gradient-to-r from-primary-600 to-primary-800 bg-clip-text text-transparent">
 			歡迎來到 {PUBLIC_APP_NAME}
 		</h1>
 		<p class="text-xl text-gray-600 mb-8 max-w-2xl mx-auto">

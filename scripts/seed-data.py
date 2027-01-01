@@ -592,11 +592,14 @@ async def create_comments(session: AsyncSession, posts: List[Post], users: List[
             commenter = random.choice(users)
             comment_text = random.choice(COMMENTS_DATA)
 
+            # 更新時間與建立時間相同；不指定的話會是現在的時間，前端會顯示「(已編輯)」
+            created_at = datetime.now(timezone.utc) - timedelta(hours=random.randint(1, 72))
             comment = Comment(
                 content=comment_text,
                 post_id=post.id,
                 user_id=commenter.id,
-                created_at=datetime.now(timezone.utc) - timedelta(hours=random.randint(1, 72))
+                created_at=created_at,
+                updated_at=created_at
             )
             session.add(comment)
             comment_count += 1
