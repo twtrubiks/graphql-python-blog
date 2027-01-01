@@ -97,6 +97,10 @@ query {
 ```
 
 **Relay 的解決方式**：
+
+> 以下到「實際查詢怎麼寫？」為止是標準 Relay 的寫法（`first`／`after`），用來說明概念。
+> 本專案的 `posts` 用的是 `page`／`limit`，可以直接執行的寫法見[在我們專案中的實作](#在我們專案中的實作)。
+
 ```graphql
 # 用游標分頁 - 即使有人刪文，也不會看到重複內容
 query {
@@ -206,7 +210,26 @@ query NextPage {
 - ✅ 支援跳頁功能（傳統分頁優勢）
 - ❌ 不使用 cursor（簡化實作）
 
-這種方式適合部落格等資料變動頻率較低的應用。
+這種方式適合部落格等資料變動頻率較低的應用。查詢時用頁碼，回傳的仍是 `edges { node }`：
+
+```graphql
+query GetPosts {
+  posts(page: 2, limit: 10) {
+    edges {
+      node {
+        id
+        title
+      }
+    }
+    pageInfo {
+      currentPage
+      totalPages
+      totalCount
+      hasNextPage
+    }
+  }
+}
+```
 
 ```python
 # backend/app/graphql/types/post.py

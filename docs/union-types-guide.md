@@ -21,22 +21,18 @@ Union Types 是 GraphQL 中的一個強大特性，允許一個欄位返回多�
 
 ```graphql
 # Schema 定義
-union SearchResult = Post | User | Comment
+union SearchResult = PostType | UserType
 
 # 查詢時使用 inline fragments
 query {
   search(term: "GraphQL") {
-    ... on Post {
+    ... on PostType {
       title
-      content
+      excerpt
     }
-    ... on User {
+    ... on UserType {
       username
-      email
-    }
-    ... on Comment {
-      content
-      author
+      bio
     }
   }
 }
@@ -49,7 +45,7 @@ query {
 
 **傳統方式（多個端點）：**
 ```graphql
-# 需要維護三個不同的查詢
+# 假設沒有 Union Types，每種類型都要一個查詢（對照用，本專案沒有這兩個查詢）
 query SearchPosts($term: String!) {
   searchPosts(term: $term) {
     title
@@ -60,14 +56,7 @@ query SearchPosts($term: String!) {
 query SearchUsers($term: String!) {
   searchUsers(term: $term) {
     username
-    email
-  }
-}
-
-query SearchComments($term: String!) {
-  searchComments(term: $term) {
-    content
-    author
+    bio
   }
 }
 ```
@@ -77,15 +66,14 @@ query SearchComments($term: String!) {
 # 一個查詢搞定所有類型
 query UniversalSearch($term: String!) {
   search(term: $term) {
-    ... on Post { title, content }
-    ... on User { username, email }
-    ... on Comment { content, author }
+    ... on PostType { title, excerpt }
+    ... on UserType { username, bio }
   }
 }
 ```
 
 ### 2. 靈活性
-搜尋結果可以包含文章、用戶、標籤等多種類型，不需要分開查詢。
+搜尋結果可以同時包含文章與用戶，不需要分開查詢。
 
 **實際例子：**
 ```javascript
@@ -98,7 +86,7 @@ if (searchType === 'posts') {
 
 // ✅ Union Types：自動返回所有相關類型
 const results = await search(keyword);
-// 結果可能包含：[Post, User, Comment, ...]
+// 結果可能包含：[PostType, UserType, ...]
 ```
 
 ### 3. 類型安全
@@ -107,24 +95,23 @@ const results = await search(keyword);
 **TypeScript 範例：**
 ```typescript
 // 編譯時期就能檢查類型
-interface SearchResult {
-  __typename: 'Post' | 'User' | 'Comment';
-}
+type SearchResult =
+  | { __typename: 'PostType'; title: string }
+  | { __typename: 'UserType'; username: string };
 
 function displayResult(item: SearchResult) {
   switch(item.__typename) {
-    case 'Post':
-      // TypeScript 確保這裡只能存取 Post 的欄位
+    case 'PostType':
+      // TypeScript 確保這裡只能存取文章的欄位
       return `文章：${item.title}`;
-    case 'User':
-      // TypeScript 確保這裡只能存取 User 的欄位
+    case 'UserType':
+      // TypeScript 確保這裡只能存取用戶的欄位
       return `用戶：${item.username}`;
-    case 'Comment':
-      // TypeScript 確保這裡只能存取 Comment 的欄位
-      return `評論：${item.content}`;
-    default:
-      // TypeScript 會警告有未處理的類型
-      throw new Error(`未知類型：${item.__typename}`);
+    default: {
+      // 有類型沒處理到時，這一行會編譯失敗
+      const unhandled: never = item;
+      throw new Error(`未知類型：${JSON.stringify(unhandled)}`);
+    }
   }
 }
 ```
@@ -135,18 +122,16 @@ function displayResult(item: SearchResult) {
 **效能比較：**
 ```javascript
 // ❌ 多次網路請求（較慢）
-const posts = await fetch('/api/searchPosts?q=GraphQL');     // 請求 1：100ms
-const users = await fetch('/api/searchUsers?q=GraphQL');     // 請求 2：100ms
-const comments = await fetch('/api/searchComments?q=GraphQL'); // 請求 3：100ms
-// 總時間：300ms（串列）或 100ms（並行）+ 多次連線開銷
+const posts = await fetch('/api/searchPosts?q=GraphQL');  // 請求 1：100ms
+const users = await fetch('/api/searchUsers?q=GraphQL');  // 請求 2：100ms
+// 總時間：200ms（串列）或 100ms（並行）+ 多次連線開銷
 
 // ✅ 單次網路請求（較快）
 const results = await graphql`
   query {
     search(term: "GraphQL") {
-      ... on Post { title }
-      ... on User { username }
-      ... on Comment { content }
+      ... on PostType { title }
+      ... on UserType { username }
     }
   }
 `;
@@ -157,22 +142,19 @@ const results = await graphql`
 只獲取每種類型需要的欄位，避免浪費頻寬。
 
 ```graphql
-search(term: "GraphQL") {
-  ... on Post {
-    # 文章需要標題和內容
-    title
-    content
-    publishedAt
-  }
-  ... on User {
-    # 用戶只需要基本資訊
-    username
-    avatar
-  }
-  ... on Comment {
-    # 評論只需要簡短內容
-    content
-    createdAt
+query {
+  search(term: "GraphQL") {
+    ... on PostType {
+      # 文章需要標題和摘要
+      title
+      excerpt
+      publishedAt
+    }
+    ... on UserType {
+      # 用戶只需要基本資訊
+      username
+      avatarUrl
+    }
   }
 }
 ```
@@ -183,17 +165,15 @@ search(term: "GraphQL") {
 ```javascript
 // ❌ 複雜的前端邏輯
 async function getSearchResults(keyword) {
-  const [posts, users, comments] = await Promise.all([
+  const [posts, users] = await Promise.all([
     searchPosts(keyword),
-    searchUsers(keyword),
-    searchComments(keyword)
+    searchUsers(keyword)
   ]);
 
   // 需要手動合併和排序
   const combined = [
     ...posts.map(p => ({...p, type: 'post'})),
-    ...users.map(u => ({...u, type: 'user'})),
-    ...comments.map(c => ({...c, type: 'comment'}))
+    ...users.map(u => ({...u, type: 'user'}))
   ];
 
   return combined.sort((a, b) => b.relevance - a.relevance);
@@ -404,7 +384,7 @@ interface SearchResult {
 
 interface PostResult extends SearchResult {
   __typename: 'PostType';
-  postId: string;
+  id: string;
   title: string;
   excerpt: string;
   author: {
@@ -414,7 +394,7 @@ interface PostResult extends SearchResult {
 
 interface UserResult extends SearchResult {
   __typename: 'UserType';
-  userId: string;
+  id: string;
   username: string;
   bio?: string;
   followersCount: number;
@@ -456,11 +436,11 @@ Union 的各個分支如果選了**同名但型別不同**的欄位，GraphQL �
 query {
   search(term: "test") {
     ... on PostType {
-      postCreatedAt: createdAt
+      postUpdatedAt: updatedAt  # DateTime!
       title
     }
     ... on UserType {
-      userCreatedAt: createdAt
+      userUpdatedAt: updatedAt  # DateTime（可為 null）
       username
     }
   }
@@ -583,6 +563,8 @@ async def test_search_returns_mixed():
 
 ## 進階應用
 
+> 以下是設計示例，本專案的 schema 還沒有這些類型。
+
 ### 1. 時間軸/動態流
 
 ```graphql
@@ -626,7 +608,7 @@ union Notification =
 query GetNotifications {
   notifications {
     ... on NewFollower {
-      follower { username, avatar }
+      follower { username, avatarUrl }
       timestamp
     }
     ... on PostComment {

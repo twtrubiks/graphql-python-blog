@@ -19,6 +19,8 @@
 
 練習 GraphQL-First TDD 開發方法的最佳實.
 
+![首頁：導覽列、歡迎區塊與精選文章卡片](./docs/images/home.png)
+
 ## 🎯 專案目標
 
 建立一個功能完整的部落格平台，作為 GraphQL + Python 的教學範例，展示：
@@ -299,6 +301,18 @@ GraphQL/
 - ✅ 追蹤動態即時更新
 - ✅ 在線狀態顯示
 
+**即時留言**：左邊 alice 送出留言，右邊 bob 的頁面不用重新整理就會出現（GraphQL Subscription）
+
+![即時留言：alice 在左邊視窗送出留言，bob 的右邊視窗立刻出現同一則留言](./docs/images/realtime-comments.gif)
+
+**文章內頁**：作者、標籤與 Markdown 內文（含程式碼區塊）
+
+![文章內頁：標題、作者、標籤、Markdown 內文與程式碼區塊](./docs/images/post-detail.png)
+
+**搜尋**：同時搜尋文章與用戶，並標示符合的關鍵字
+
+![搜尋頁：以關鍵字搜尋文章與用戶，結果中的關鍵字以底色標示](./docs/images/search.png)
+
 ### GraphQL API 範例
 
 完整的 API 查詢範例請參考：[GraphQL 範例文檔](./docs/graphql-examples.md)
@@ -306,7 +320,7 @@ GraphQL/
 ```graphql
 # 查詢文章列表
 query GetPosts {
-  posts(limit: 10, status: PUBLISHED) {
+  posts(limit: 10) {
     edges {
       node {
         id
@@ -315,7 +329,7 @@ query GetPosts {
           username
         }
         likesCount
-        commentsCount
+        totalComments
       }
     }
   }
@@ -333,21 +347,9 @@ subscription OnCommentAdded($postId: ID!) {
 }
 ```
 
-## 系統畫面
+啟動後端後，可以在 [http://localhost:8000/graphql](http://localhost:8000/graphql) 的互動式查詢介面（GraphiQL）直接執行上面的查詢：
 
-GraphQL Playground
-
-![](https://cdn.imgpile.com/f/4HsNeyL_xl.png)
-
-*互動式 GraphQL 查詢介面，支援即時文檔探索和查詢測試*
-
-前端頁面
-
-![](https://cdn.imgpile.com/f/D4UXJKz_xl.png)
-
-![](https://cdn.imgpile.com/f/kpKS9CI_xl.png)
-
-![](https://cdn.imgpile.com/f/geMcZOL_xl.png)
+![GraphiQL：左邊是查詢文章列表的 GraphQL，右邊是後端回傳的 JSON 結果](./docs/images/graphiql.png)
 
 ## Donation
 

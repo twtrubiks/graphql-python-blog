@@ -120,17 +120,18 @@ GraphQL 不是 JSON！它是一種專門設計的查詢語言，用於精確描�
 }
 ```
 
-### 4. 嵌套查詢（未來實作）
+### 4. 嵌套查詢
 
 查詢關聯資料：
 
 ```graphql
 {
-  user(id: 1) {
-    username
-    email
-    posts {
-      title
+  post(id: 1) {
+    title
+    author {
+      username
+    }
+    comments(limit: 5) {
       content
       createdAt
     }
@@ -179,11 +180,11 @@ mutation {
 }
 ```
 
-### 帶變數的 Mutation（未來實作）
+### 帶變數的 Mutation
 
 ```graphql
-mutation CreateUser($email: String!, $password: String!) {
-  register(email: $email, password: $password) {
+mutation Register($email: String!, $username: String!, $password: String!) {
+  register(email: $email, username: $username, password: $password) {
     user {
       id
       email
@@ -253,14 +254,22 @@ query {
 ❌ 錯誤：遺漏必要參數
 ```graphql
 {
-  user  # 需要 id 參數
+  postsByTag {  # 需要 tagSlug 參數
+    pageInfo {
+      totalCount
+    }
+  }
 }
 ```
 
 ✅ 正確：提供必要參數
 ```graphql
 {
-  user(id: 1)
+  postsByTag(tagSlug: "graphql") {
+    pageInfo {
+      totalCount
+    }
+  }
 }
 ```
 

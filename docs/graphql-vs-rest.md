@@ -72,8 +72,8 @@ query {
     content
     createdAt
     author {
-      name
-      email
+      fullName
+      bio
     }
   }
 }
@@ -84,13 +84,13 @@ query {
 {
   "data": {
     "post": {
-      "id": 123,
+      "id": "123",
       "title": "GraphQL 入門",
       "content": "...",
-      "createdAt": "2024-01-01",
+      "createdAt": "2024-01-01T00:00:00+00:00",
       "author": {
-        "name": "王小明",
-        "email": "wang@example.com"
+        "fullName": "王小明",
+        "bio": "..."
       }
     }
   }
@@ -126,8 +126,12 @@ GET /api/posts
 ```graphql
 query {
   posts {
-    id
-    title  # 只要這兩個欄位
+    edges {
+      node {
+        id
+        title  # 只要這兩個欄位
+      }
+    }
   }
 }
 ```
@@ -160,12 +164,16 @@ GET /api/posts/2/comments/count
 ```graphql
 query {
   posts {
-    id
-    title
-    author {
-      name
+    edges {
+      node {
+        id
+        title
+        author {
+          username
+        }
+        totalComments  # 在後端計算好
+      }
     }
-    commentCount  # 在後端計算好
   }
 }
 # 只需要 1 個請求！
@@ -235,7 +243,10 @@ DELETE /api/posts/123
 #### GraphQL 方式
 ```graphql
 mutation {
-  deletePost(id: 123)
+  deletePost(id: 123) {
+    success
+    message
+  }
 }
 ```
 
@@ -261,14 +272,15 @@ REST 把一切都當作資源，每個資源有自己的 URL：
 GraphQL 把資料看作一個圖（Graph），節點之間有關聯：
 
 ```graphql
-type User {
-  posts: [Post!]!     # User 連接到 Post
-  followers: [User!]! # User 連接到 User
+type UserType {
+  followers: [UserType!]!  # 用戶連接到用戶
+  following: [UserType!]!
 }
 
-type Post {
-  author: User!       # Post 連接到 User
-  comments: [Comment!]! # Post 連接到 Comment
+type PostType {
+  author: UserType!        # 文章連接到用戶
+  comments: [Comment!]!    # 文章連接到留言
+  tags: [TagType!]!        # 文章連接到標籤
 }
 ```
 

@@ -205,7 +205,7 @@
 ### 3.4 文章更新與刪除 (TDD)
 - [x] 📝 測試：更新文章 mutation (只有作者可編輯)
   ```graphql
-  mutation UpdatePost($id: ID!, $input: PostInput!) {
+  mutation UpdatePost($id: ID!, $input: UpdatePostInput!) {
     updatePost(id: $id, input: $input) {
       id
       title
@@ -316,7 +316,7 @@
     commentAdded(postId: $postId) {
       id
       content
-      author { username, avatar }
+      author { username, avatarUrl }
       createdAt
     }
   }

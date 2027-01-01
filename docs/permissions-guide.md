@@ -47,10 +47,9 @@
 **GraphQL 的做法**：單一端點，動態權限
 ```graphql
 query {
-  user(id: "123") {
+  user(id: 123) {
     username    # 公開：所有人可見
-    email       # 私密：只有本人或管理員可見
-    phone       # 極私密：只有本人可見
+    email       # 私密：只有本人或管理員可見，其他人得到 null
   }
 }
 ```

@@ -18,10 +18,14 @@ DataLoader 最初是為了解決 GraphQL 中常見的 N+1 查詢問題而設計�
 ```graphql
 query GetPosts {
   posts(limit: 10) {
-    title
-    author {
-      name
-      email
+    edges {
+      node {
+        title
+        author {
+          username
+          avatarUrl
+        }
+      }
     }
   }
 }

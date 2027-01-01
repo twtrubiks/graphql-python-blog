@@ -113,8 +113,10 @@ query GetPostsByTag($tagSlug: String!, $limit: Int = 10) {
     }
   }
 }
+```
 
-# Variables:
+Variables:
+```json
 {
   "tagSlug": "graphql",
   "limit": 20

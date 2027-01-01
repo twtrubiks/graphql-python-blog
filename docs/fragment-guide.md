@@ -56,17 +56,21 @@ query GetUserAndPosts {
   }
 
   posts {
-    author {
-      id
-      username
-      email
-      bio
-      avatarUrl
-      createdAt
+    edges {
+      node {
+        author {
+          id
+          username
+          email
+          bio
+          avatarUrl
+          createdAt
+        }
+      }
     }
   }
 
-  topUsers {
+  users(limit: 5) {
     id
     username
     email
@@ -94,12 +98,16 @@ query GetUserAndPosts {
   }
 
   posts {
-    author {
-      ...UserInfo
+    edges {
+      node {
+        author {
+          ...UserInfo
+        }
+      }
     }
   }
 
-  topUsers {
+  users(limit: 5) {
     ...UserInfo
   }
 }
@@ -118,7 +126,7 @@ fragment UserInfo on UserType {
   avatarUrl
   createdAt
   followersCount  # 新增欄位
-  isVerified      # 新增欄位
+  isActive        # 新增欄位
 }
 ```
 
@@ -160,10 +168,10 @@ fragment DetailedUserInfo on UserType {
   followersCount
 }
 
-fragment UserWithPosts on UserType {
+fragment UserWithFollowers on UserType {
   ...DetailedUserInfo
-  posts {
-    ...PostSummary
+  followers {
+    ...BasicUserInfo
   }
 }
 ```
@@ -189,8 +197,8 @@ fragment FragmentName on TypeName {
 
 ```graphql
 query GetUser {
-  user(id: "123") {
-    ...FragmentName
+  user(id: 123) {
+    ...UserInfo  # 前面定義的 Fragment
   }
 }
 ```
@@ -200,17 +208,17 @@ query GetUser {
 Fragment 可以使用查詢中定義的變數：
 
 ```graphql
-fragment PostsWithPagination on UserType {
-  posts(limit: $limit, offset: $offset) {
+fragment CommentsWithPagination on PostType {
+  comments(limit: $limit, offset: $offset) {
     id
-    title
+    content
     createdAt
   }
 }
 
-query GetUserPosts($userId: ID!, $limit: Int, $offset: Int) {
-  user(id: $userId) {
-    ...PostsWithPagination
+query GetPostComments($postId: ID!, $limit: Int, $offset: Int) {
+  post(id: $postId) {
+    ...CommentsWithPagination
   }
 }
 ```
@@ -259,8 +267,13 @@ query GetBlogPosts($limit: Int = 10) {
     }
   }
 
-  featuredPost {
-    ...PostDetailed
+  # 另一個查詢重用同一個 Fragment
+  postsByTag(tagSlug: "graphql", limit: 5) {
+    edges {
+      node {
+        ...PostDetailed
+      }
+    }
   }
 }
 ```
@@ -282,7 +295,7 @@ fragment PostWithComments on PostType {
   comments(limit: 5) {
     ...CommentInfo   # 評論資訊
   }
-  commentsCount
+  totalComments
 }
 
 query GetPostWithDiscussion($postId: ID!) {
@@ -297,7 +310,7 @@ query GetPostWithDiscussion($postId: ID!) {
 使用內聯 Fragment 處理不同類型：
 
 ```graphql
-fragment SearchResult on SearchResultUnion {
+fragment SearchResultInfo on SearchResult {
   __typename
   ... on PostType {
     id
@@ -317,7 +330,7 @@ fragment SearchResult on SearchResultUnion {
 
 query Search($term: String!) {
   search(term: $term) {
-    ...SearchResult
+    ...SearchResultInfo
   }
 }
 ```
@@ -352,9 +365,6 @@ fragment UserProfile on UserType {
 # 完整層
 fragment UserComplete on UserType {
   ...UserProfile
-  posts {
-    ...PostBasic
-  }
   followers {
     ...UserSummary
   }
@@ -366,7 +376,7 @@ fragment UserComplete on UserType {
 
 ### 2. Fragment 與 Interface
 
-Fragment 可以定義在 Interface 上：
+Fragment 可以定義在 Interface 上。本專案的 schema 沒有使用 Interface，以下是概念示例：
 
 ```graphql
 interface Node {
@@ -379,7 +389,7 @@ fragment NodeId on Node {
 
 # 可以用在任何實作 Node 的類型
 query {
-  user(id: "1") {
+  user(id: 1) {
     ...NodeId
   }
   post(id: "2") {
@@ -390,33 +400,14 @@ query {
 
 ### 3. Fragment 與 Union Types
 
-處理 Union Types 的 Fragment：
+[範例 3](#範例-3條件式-fragment) 用內聯 Fragment 處理 Union。各類型的欄位已經有 Fragment 時，可以直接展開，
+伺服器只會套用符合該筆結果類型的那一個：
 
 ```graphql
-fragment TimelineItem on TimelineUnion {
+fragment SearchResultItem on SearchResult {
   __typename
-  ... on PostCreated {
-    post {
-      ...PostBasic
-    }
-    createdAt
-  }
-  ... on CommentAdded {
-    comment {
-      ...CommentInfo
-    }
-    post {
-      ...PostBasic
-    }
-  }
-  ... on UserFollowed {
-    follower {
-      ...UserSummary
-    }
-    following {
-      ...UserSummary
-    }
-  }
+  ...PostBasic    # 結果是 PostType 時套用
+  ...UserSummary  # 結果是 UserType 時套用
 }
 ```
 
@@ -523,15 +514,21 @@ fragment UserInfoV2 on UserType {
   id
   username
   email
-  isVerified  # 新欄位
-  role        # 新欄位
+  fullName  # 新欄位
+  isActive  # 新欄位
 }
 
-# 漸進式遷移
-query GetUser {
-  user {
-    ...UserInfoV1  # 舊客戶端
-    # ...UserInfoV2  # 新客戶端
+# 漸進式遷移：舊客戶端繼續用 V1
+query GetUserV1 {
+  user(id: 1) {
+    ...UserInfoV1
+  }
+}
+
+# 新客戶端改用 V2
+query GetUserV2 {
+  user(id: 1) {
+    ...UserInfoV2
   }
 }
 ```
@@ -576,11 +573,11 @@ Fragment 就是：
 
 ```graphql
 # ❌ 錯誤：遞迴引用
-fragment UserWithFriends on UserType {
+fragment UserWithFollowers on UserType {
   id
   username
-  friends {
-    ...UserWithFriends  # 遞迴！
+  followers {
+    ...UserWithFollowers  # 遞迴！
   }
 }
 ```
@@ -594,9 +591,9 @@ fragment UserBasic on UserType {
   username
 }
 
-fragment UserWithFriends on UserType {
+fragment UserWithFollowers on UserType {
   ...UserBasic
-  friends {
+  followers {
     ...UserBasic  # 不遞迴
   }
 }
@@ -608,16 +605,16 @@ fragment UserWithFriends on UserType {
 
 ```graphql
 # Fragment 使用查詢變數
-fragment PostsPage on UserType {
-  posts(limit: $limit, offset: $offset) {
+fragment CommentsPage on PostType {
+  comments(limit: $limit, offset: $offset) {
     id
-    title
+    content
   }
 }
 
-query GetUserPosts($userId: ID!, $limit: Int, $offset: Int) {
-  user(id: $userId) {
-    ...PostsPage
+query GetPostComments($postId: ID!, $limit: Int, $offset: Int) {
+  post(id: $postId) {
+    ...CommentsPage
   }
 }
 ```
@@ -638,7 +635,11 @@ fragment PostWithAuthor on PostType {
 
 query GetPosts {
   posts {
-    ...PostWithAuthor  # 多個文章的作者會批次載入
+    edges {
+      node {
+        ...PostWithAuthor  # 多個文章的作者會批次載入
+      }
+    }
   }
 }
 ```
@@ -655,12 +656,16 @@ fragment UserBasic on UserType {
 }
 
 // queries/posts.graphql
-#import "./fragments/user.graphql"
+#import "../fragments/user.graphql"
 
 query GetPosts {
   posts {
-    author {
-      ...UserBasic
+    edges {
+      node {
+        author {
+          ...UserBasic
+        }
+      }
     }
   }
 }
@@ -684,8 +689,12 @@ export const GET_POSTS = gql`
   ${USER_BASIC}
   query GetPosts {
     posts {
-      author {
-        ...UserBasic
+      edges {
+        node {
+          author {
+            ...UserBasic
+          }
+        }
       }
     }
   }
